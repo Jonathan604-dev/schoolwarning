@@ -1,0 +1,359 @@
+@import url("https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap");
+@import "tw-animate-css";
+@import "tailwindcss";
+
+@source "../src";
+@custom-variant dark (&:is(.dark *));
+
+/*
+ * Design system definition.
+ *
+ * The @theme inline block maps CSS custom properties to Tailwind utility
+ * classes (e.g. --color-primary -> bg-primary, text-primary).
+ *
+ * The :root and .dark blocks define the actual color values using oklch.
+ * All colors MUST use oklch format.
+ *
+ * To add a new semantic color:
+ * 1. Add the variable to :root (light value) and .dark (dark value)
+ * 2. Register it in @theme inline as --color-<name>: var(--<name>)
+ */
+
+@theme inline {
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+  --radius-2xl: calc(var(--radius) + 8px);
+  --radius-3xl: calc(var(--radius) + 12px);
+  --radius-4xl: calc(var(--radius) + 16px);
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-ring-offset-background: var(--background);
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-chart-4: var(--chart-4);
+  --color-chart-5: var(--chart-5);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-ring: var(--sidebar-ring);
+}
+
+:root {
+  --radius: 0.75rem;
+  /* G.S NYAGATARE Official Crest Palette — Royal Cobalt Blue & Emerald Green */
+  --background: oklch(0.985 0.008 242);
+  --foreground: oklch(0.22 0.04 252);
+  --card: oklch(1 0 0);
+  --card-foreground: oklch(0.22 0.04 252);
+  --popover: oklch(1 0 0);
+  --popover-foreground: oklch(0.22 0.04 252);
+  /* School Royal Blue (#1453B8) as Primary */
+  --primary: oklch(0.47 0.19 258);
+  --primary-foreground: oklch(1 0 0);
+  /* School Emerald Green (#0D9448) as Secondary */
+  --secondary: oklch(0.56 0.16 152);
+  --secondary-foreground: oklch(1 0 0);
+  --muted: oklch(0.955 0.012 242);
+  --muted-foreground: oklch(0.46 0.03 248);
+  --accent: oklch(0.945 0.02 242);
+  --accent-foreground: oklch(0.25 0.06 255);
+  --destructive: oklch(0.577 0.245 27.325);
+  --destructive-foreground: oklch(0.984 0.003 247.858);
+  --border: oklch(0.91 0.018 242);
+  --input: oklch(0.91 0.018 242);
+  --ring: oklch(0.47 0.19 258);
+  /* Role + status colors aligned with G.S NYAGATARE */
+  --role-super: oklch(0.42 0.18 258);
+  --role-admin: oklch(0.47 0.19 258);
+  --role-teacher: oklch(0.56 0.16 152);
+  --risk-high: oklch(0.58 0.22 27);
+  --risk-medium: oklch(0.76 0.16 75);
+  --risk-low: oklch(0.56 0.16 152);
+  --status-paid: oklch(0.56 0.16 152);
+  --status-partial: oklch(0.76 0.16 75);
+  --status-unpaid: oklch(0.58 0.22 27);
+  --uk-red: oklch(0.56 0.16 152);
+  --uk-blue: oklch(0.47 0.19 258);
+  --gsn-blue: oklch(0.47 0.19 258);
+  --gsn-green: oklch(0.56 0.16 152);
+  --gradient-auth: radial-gradient(circle at top left, oklch(0.94 0.04 248), oklch(0.99 0.005 240) 55%, oklch(0.94 0.04 155));
+  --shadow-card: 0 2px 8px oklch(0.47 0.19 258 / 0.05), 0 8px 24px oklch(0.22 0.04 252 / 0.05);
+  --chart-1: oklch(0.47 0.19 258);
+  --chart-2: oklch(0.56 0.16 152);
+  --chart-3: oklch(0.62 0.15 232);
+  --chart-4: oklch(0.76 0.16 75);
+  --chart-5: oklch(0.52 0.17 278);
+  --sidebar: oklch(0.992 0.005 242);
+  --sidebar-foreground: oklch(0.22 0.04 252);
+  --sidebar-primary: oklch(0.47 0.19 258);
+  --sidebar-primary-foreground: oklch(1 0 0);
+  --sidebar-accent: oklch(0.945 0.022 242);
+  --sidebar-accent-foreground: oklch(0.25 0.06 255);
+  --sidebar-border: oklch(0.91 0.018 242);
+  --sidebar-ring: oklch(0.47 0.19 258);
+}
+
+.dark {
+  --background: oklch(0.155 0.025 252);
+  --foreground: oklch(0.97 0.006 242);
+  --card: oklch(0.20 0.028 252);
+  --card-foreground: oklch(0.97 0.006 242);
+  --popover: oklch(0.20 0.028 252);
+  --popover-foreground: oklch(0.97 0.006 242);
+  /* Dark Mode G.S NYAGATARE Royal Blue & Emerald Green */
+  --primary: oklch(0.60 0.18 255);
+  --primary-foreground: oklch(1 0 0);
+  --secondary: oklch(0.64 0.16 152);
+  --secondary-foreground: oklch(0.14 0.03 155);
+  --muted: oklch(0.25 0.025 252);
+  --muted-foreground: oklch(0.74 0.03 245);
+  --accent: oklch(0.26 0.035 252);
+  --accent-foreground: oklch(0.97 0.006 242);
+  --destructive: oklch(0.704 0.191 22.216);
+  --destructive-foreground: oklch(0.984 0.003 247.858);
+  --border: oklch(1 0 0 / 11%);
+  --input: oklch(1 0 0 / 16%);
+  --ring: oklch(0.60 0.18 255);
+  --uk-red: oklch(0.64 0.16 152);
+  --uk-blue: oklch(0.60 0.18 255);
+  --gsn-blue: oklch(0.60 0.18 255);
+  --gsn-green: oklch(0.64 0.16 152);
+  --gradient-auth: radial-gradient(circle at top left, oklch(0.23 0.06 255), oklch(0.15 0.025 252) 60%, oklch(0.21 0.05 155));
+  --shadow-card: 0 2px 6px oklch(0 0 0 / 0.35), 0 8px 20px oklch(0 0 0 / 0.45);
+  --chart-1: oklch(0.60 0.18 255);
+  --chart-2: oklch(0.64 0.16 152);
+  --chart-3: oklch(0.70 0.14 230);
+  --chart-4: oklch(0.78 0.16 75);
+  --chart-5: oklch(0.64 0.17 280);
+  --sidebar: oklch(0.185 0.03 252);
+  --sidebar-foreground: oklch(0.97 0.006 242);
+  --sidebar-primary: oklch(0.60 0.18 255);
+  --sidebar-primary-foreground: oklch(1 0 0);
+  --sidebar-accent: oklch(0.26 0.035 252);
+  --sidebar-accent-foreground: oklch(0.97 0.006 242);
+  --sidebar-border: oklch(1 0 0 / 11%);
+  --sidebar-ring: oklch(0.60 0.18 255);
+}
+
+@layer base {
+  * {
+    border-color: var(--color-border);
+  }
+
+  body {
+    background-color: var(--color-background);
+    color: var(--color-foreground);
+    font-family: "Inter", system-ui, -apple-system, sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+}
+
+/* ═══════════════════════════════════════════════════════════
+   Landing Page — Animations & Utilities
+   All classes scoped with .landing- prefix
+   ═══════════════════════════════════════════════════════════ */
+
+@keyframes landing-fade-up {
+  from { opacity: 0; transform: translateY(40px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes landing-fade-in {
+  from { opacity: 0; }
+  to   { opacity: 1; }
+}
+
+@keyframes landing-slide-right {
+  from { opacity: 0; transform: translateX(-60px); }
+  to   { opacity: 1; transform: translateX(0); }
+}
+
+@keyframes landing-slide-left {
+  from { opacity: 0; transform: translateX(60px); }
+  to   { opacity: 1; transform: translateX(0); }
+}
+
+@keyframes landing-float {
+  0%, 100% { transform: translateY(0px); }
+  50%      { transform: translateY(-16px); }
+}
+
+@keyframes landing-float-delayed {
+  0%, 100% { transform: translateY(0px); }
+  50%      { transform: translateY(-12px); }
+}
+
+@keyframes landing-gradient-shift {
+  0%   { background-position: 0% 50%; }
+  50%  { background-position: 100% 50%; }
+  100% { background-position: 0% 50%; }
+}
+
+@keyframes landing-pulse-ring {
+  0%   { transform: scale(0.95); opacity: 0.7; }
+  50%  { transform: scale(1.05); opacity: 1; }
+  100% { transform: scale(0.95); opacity: 0.7; }
+}
+
+@keyframes landing-particle-drift {
+  0%   { transform: translateY(0) translateX(0) scale(1); opacity: 0; }
+  10%  { opacity: 0.6; }
+  90%  { opacity: 0.6; }
+  100% { transform: translateY(-100vh) translateX(30px) scale(0.5); opacity: 0; }
+}
+
+@keyframes landing-shimmer {
+  0%   { background-position: -200% 0; }
+  100% { background-position: 200% 0; }
+}
+
+@keyframes landing-scale-in {
+  from { opacity: 0; transform: scale(0.85); }
+  to   { opacity: 1; transform: scale(1); }
+}
+
+@keyframes landing-typewriter-cursor {
+  0%, 100% { border-color: transparent; }
+  50%      { border-color: var(--primary); }
+}
+
+@keyframes landing-counter-pop {
+  0%   { transform: scale(1); }
+  50%  { transform: scale(1.15); }
+  100% { transform: scale(1); }
+}
+
+/* Reusable animation classes */
+.landing-animate-fade-up {
+  animation: landing-fade-up 0.8s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  opacity: 0;
+}
+
+.landing-animate-fade-in {
+  animation: landing-fade-in 0.6s ease-out forwards;
+  opacity: 0;
+}
+
+.landing-animate-slide-right {
+  animation: landing-slide-right 0.8s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  opacity: 0;
+}
+
+.landing-animate-slide-left {
+  animation: landing-slide-left 0.8s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  opacity: 0;
+}
+
+.landing-animate-scale-in {
+  animation: landing-scale-in 0.6s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  opacity: 0;
+}
+
+.landing-float {
+  animation: landing-float 6s ease-in-out infinite;
+}
+
+.landing-float-delayed {
+  animation: landing-float-delayed 5s ease-in-out 1s infinite;
+}
+
+.landing-gradient-bg {
+  background-size: 300% 300%;
+  animation: landing-gradient-shift 8s ease infinite;
+}
+
+.landing-shimmer {
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    oklch(1 0 0 / 0.08) 50%,
+    transparent 100%
+  );
+  background-size: 200% 100%;
+  animation: landing-shimmer 3s ease-in-out infinite;
+}
+
+.landing-glass {
+  backdrop-filter: blur(16px) saturate(180%);
+  -webkit-backdrop-filter: blur(16px) saturate(180%);
+  background: oklch(1 0 0 / 0.85);
+  border: 1px solid oklch(0.91 0.02 242 / 0.9);
+}
+
+.dark .landing-glass {
+  background: oklch(0.20 0.03 252 / 0.82);
+  border: 1px solid oklch(1 0 0 / 0.1);
+}
+
+.landing-gradient-text {
+  background: linear-gradient(135deg, var(--gsn-blue), var(--gsn-green));
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+
+.landing-section-hidden {
+  opacity: 0;
+  transform: translateY(30px);
+  transition: opacity 0.7s cubic-bezier(0.16, 1, 0.3, 1),
+              transform 0.7s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.landing-section-visible {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+/* Staggered children animation */
+.landing-stagger > * {
+  opacity: 0;
+  transform: translateY(20px);
+  transition: opacity 0.5s ease, transform 0.5s ease;
+}
+
+.landing-stagger-visible > *:nth-child(1) { opacity: 1; transform: translateY(0); transition-delay: 0.1s; }
+.landing-stagger-visible > *:nth-child(2) { opacity: 1; transform: translateY(0); transition-delay: 0.2s; }
+.landing-stagger-visible > *:nth-child(3) { opacity: 1; transform: translateY(0); transition-delay: 0.3s; }
+.landing-stagger-visible > *:nth-child(4) { opacity: 1; transform: translateY(0); transition-delay: 0.4s; }
+.landing-stagger-visible > *:nth-child(5) { opacity: 1; transform: translateY(0); transition-delay: 0.5s; }
+.landing-stagger-visible > *:nth-child(6) { opacity: 1; transform: translateY(0); transition-delay: 0.6s; }
+
+/* Particle effect */
+.landing-particle {
+  position: absolute;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: var(--primary);
+  opacity: 0;
+  animation: landing-particle-drift linear infinite;
+}
+
+/* Smooth scroll for landing page */
+.landing-smooth-scroll {
+  scroll-behavior: smooth;
+}
