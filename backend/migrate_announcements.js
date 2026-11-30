@@ -22,10 +22,9 @@ const run = async () => {
 
     await query(`
       INSERT INTO announcements (id, title, message, sender, campus, created_at) VALUES
-      ('ann-1', 'End of Term Grade Review Schedule', 'Please ensure all teachers complete student grades entry and upload attendance by May 25, 2026. This allows the AI algorithms to run final risk assessments accurately.', 'Super Admin (Dr. Jean-Paul)', 'All', NOW() - INTERVAL '2 days'),
-      ('ann-2', 'Mid-Term Academic Audit Meeting', 'All Computer Science faculty members must attend a progress review meeting in Conference Hall B on Wednesday at 10:00 AM.', 'G.S NYAGATARE Admin', 'Nyagatare', NOW() - INTERVAL '1 day'),
-      ('ann-3', 'Tuition Clearance Deadline Reminder', 'Students with outstanding tuition fees must clear accounts by Friday. AI predictive models have flagged 2 accounts under risk due to payment blocks.', 'G.S NYAGATARE Admin', 'Nyagatare', NOW() - INTERVAL '12 hours'),
-      ('ann-4', 'Northern Campus Faculty Workshop', 'A workshop on integrating predictive tutoring strategies will be hosted in Room 4 on Thursday.', 'Musanze Campus Admin', 'Musanze', NOW() - INTERVAL '3 hours')
+      ('ann-1', 'End of Term Grade Review Schedule', 'Please ensure all secondary school teachers complete student grades entry and upload attendance records. This enables accurate early-warning assessment.', 'Super Admin', 'All', NOW() - INTERVAL '2 days'),
+      ('ann-2', 'Term 2 Academic Audit Meeting', 'All Mathematics & Sciences teachers must attend a progress review meeting in the Staff Room on Wednesday at 10:00 AM.', 'Head Teacher', 'Nyagatare', NOW() - INTERVAL '1 day'),
+      ('ann-3', 'Parent-Teacher Support Meetings', 'Parents and guardians in Nyagatare District are invited to review learner attendance and academic progress this Friday.', 'Head Teacher', 'Nyagatare', NOW() - INTERVAL '12 hours')
     `);
     console.log("Seeded announcements table with realistic G.S NYAGATARE data.");
 

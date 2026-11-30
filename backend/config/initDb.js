@@ -221,9 +221,7 @@ const initializeDatabase = async () => {
     console.log("[DB SEED] Inserting campuses...");
     await client.query(`
       INSERT INTO campuses (id, name, code, location, phone, email, website, description, status, admin_id, established) VALUES
-      ('c1', 'G.S NYAGATARE Main School', 'GSN-NYA', 'Nyagatare District, Rwanda', '+250 788 100 100', 'nyagatare@gsnyagatare.rw', 'https://gsnyagatare.rw', 'The main campus of the G.S NYAGATARE Early Warning System.', 'active', 'user-admin', '2013-01-15'),
-      ('c2', 'Musanze Campus', 'UK-MSZ', 'Musanze, Northern Province', '+250 788 200 200', 'musanze@gsnyagatare.rw', 'https://gsnyagatare.rw', 'Northern province campus.', 'active', 'user-alice', '2015-06-01'),
-      ('c3', 'Huye Campus', 'UK-HUY', 'Huye, Southern Province', '+250 788 300 300', 'huye@gsnyagatare.rw', 'https://gsnyagatare.rw', 'Southern province campus.', 'active', 'user-alice', '2017-09-10');
+      ('c1', 'G.S NYAGATARE Main School', 'GSN-NYA', 'Nyagatare District, Eastern Province, Rwanda', '+250 788 100 100', 'nyagatare@gsnyagatare.rw', 'https://gsnyagatare.rw', 'G.S NYAGATARE Secondary School — Early Warning System.', 'active', 'user-admin', '2013-01-15');
     `);
 
     console.log("------------------------------------------------------------------");

@@ -11,28 +11,28 @@ An advanced, role-based analytical dashboard and Web & SMS early warning workspa
 
 ## 🌟 Key Architecture & Workspaces
 
-The platform is architected around **three custom workspaces** designed for specific academic and administrative personas at the G.S NYAGATARE Early Warning System:
+The platform is architected around **three custom workspaces** designed for specific academic and administrative personas at **G.S NYAGATARE Secondary School** (`NYAGATARE District, Rwanda`):
 
-### 👑 1. Super Admin Dashboard (University-Wide Control)
-* **Scope**: Multi-campus administrative oversight (e.g., G.S NYAGATARE Main School, Musanze Campus).
+### 👑 1. Super Admin
+* **Scope**: Technical administration and platform-wide configuration for G.S NYAGATARE Secondary School.
 * **Core Functions**:
-  * System-wide AI student risk trend analysis.
-  * Campus administrator provisioning and campus onboarding.
-  * Audit logging, system settings, and global university announcements.
+  * User account provisioning (registering Head Teachers and secondary school Teachers), role & permission assignment, account activation/deactivation, and password resets.
+  * SMS & Email notification gateway configuration and security/access-control policies.
+  * Audit logging, system health monitoring, and platform-wide announcements.
 
-### 🏢 2. Campus Admin Dashboard (Campus Management)
-* **Scope**: Contextualized, campus-specific operations.
+### 🏫 2. Head Teacher
+* **Scope**: Secondary school-wide educational leadership and monitoring at G.S NYAGATARE.
 * **Core Functions**:
-  * Managing campus departments, academic modules, and teacher rosters.
-  * Monitoring campus-wide attendance, compliance, and academic risk metrics.
-  * Financial standing overview (correlating payment status with student retention).
+  * Registering and managing secondary school students, parents/guardians, teachers, classes, and subjects.
+  * Monitoring school-wide daily attendance, academic marks across classes, repeated absences, and early-warning reports.
+  * Reviewing teacher follow-up activities, approving school announcements, tracking parent engagement, configuring attendance/academic thresholds, and generating school reports.
 
-### 👩‍🏫 3. Teacher Workspace (Direct Educator Control)
-* **Scope**: Classroom management and student-level interventions.
+### 👩‍🏫 3. Teacher at Secondary School
+* **Scope**: Assigned classes and subjects management and learner-level support.
 * **Core Functions**:
-  * Active student roster management and direct digital attendance marking.
-  * Module-level student risk evaluation (early warnings for academic/attendance drops).
-  * Direct communication and custom alerts for students needing immediate attention.
+  * Viewing assigned classes, subjects, and enrolled students (strictly scoped to assigned responsibilities).
+  * Recording daily student attendance (`Present`, `Absent`, `Late`, `Excused`), updating authorized records, and entering CAT & examination marks.
+  * Reviewing early warnings before parent SMS notifications, logging parent calls/meetings, responding to parent feedback, and exporting class/subject reports.
 
 ---
 
@@ -51,12 +51,12 @@ Built using a premium, ultra-modern client-side development stack to guarantee i
 
 ## 🎨 Premium Design System
 
-The platform features a highly harmonious, accessible user interface optimized for professional systems. Styled entirely with modern **OKLCH** colors, the theme strictly adheres to the official colors of the **G.S NYAGATARE Early Warning System**:
+The platform features a highly harmonious, accessible user interface optimized for **G.S NYAGATARE Secondary School**. Styled with modern **OKLCH** colors matching the official school crest:
 
-* **Primary**: `oklch(0.58 0.22 27)` (G.S NYAGATARE Early Warning System Red)
-* **Secondary**: `oklch(0.48 0.22 263)` (G.S NYAGATARE Early Warning System Blue)
-* **High-Risk Indicators**: Vivid OKLCH Reds (`--risk-high`) to flag immediate student drop-out threat categories.
-* **Low-Risk Indicators**: Safe OKLCH Greens (`--risk-low`) for stable profiles.
+* **Primary**: Royal Cobalt Blue (`--primary`, `#1453B8`)
+* **Secondary**: Emerald Green (`--secondary`, `#0D9448`)
+* **High-Risk Indicators**: Vivid OKLCH Reds (`--risk-high`) to flag immediate student absenteeism or academic warning categories.
+* **Low-Risk Indicators**: Emerald Greens (`--risk-low`) for stable profiles.
 
 Both **Light Mode** and **Sleek Dark Mode** are supported natively and seamlessly toggle state-wide.
 
@@ -99,8 +99,8 @@ Make sure you have [Node.js](https://nodejs.org) (v18+ recommended) and `npm` in
 ### Installation
 1. Clone the repository to your local workspace:
    ```bash
-   git clone https://github.com/Rogersho/kigali-student-insight.git gs-nyagatare-ews
-   cd gs-nyagatare-ews
+   git clone https://github.com/Jonathan604-dev/schoolwarning.git
+   cd schoolwarning
    ```
 
 2. Install the clean project dependencies:

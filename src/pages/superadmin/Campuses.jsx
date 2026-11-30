@@ -378,12 +378,12 @@ export default function Campuses() {
             <form onSubmit={handleCreateSubmit} className="space-y-4">
               <div className="grid grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-xs font-semibold text-muted-foreground mb-1">Campus Name *</label>
+                  <label className="block text-xs font-semibold text-muted-foreground mb-1">School / Section Name *</label>
                   <input
                     type="text"
                     name="name"
                     required
-                    placeholder="e.g. Musanze Campus"
+                    placeholder="e.g. G.S NYAGATARE Main School"
                     value={formData.name}
                     onChange={handleInputChange}
                     className="w-full rounded-md border border-border bg-background px-3 py-2 text-xs text-foreground placeholder:text-muted-foreground focus:border-primary focus:ring-1 focus:ring-primary focus:outline-none"
@@ -540,12 +540,12 @@ export default function Campuses() {
             <form onSubmit={handleEditSubmit} className="space-y-4">
               <div className="grid grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-xs font-semibold text-muted-foreground mb-1">Campus Name *</label>
+                  <label className="block text-xs font-semibold text-muted-foreground mb-1">School / Section Name *</label>
                   <input
                     type="text"
                     name="name"
                     required
-                    placeholder="e.g. Musanze Campus"
+                    placeholder="e.g. G.S NYAGATARE Main School"
                     value={formData.name}
                     onChange={handleInputChange}
                     className="w-full rounded-md border border-border bg-background px-3 py-2 text-xs text-foreground placeholder:text-muted-foreground focus:border-primary focus:ring-1 focus:ring-primary focus:outline-none"

@@ -14,7 +14,7 @@ export const sendAbsenceEmail = async (toEmail, studentName, moduleName, date) =
   try {
     const emailSubject = `🚨 Absence Notification: ${moduleName}`;
     
-    // Designed HTML email layout matching university branding
+    // Designed HTML email layout matching G.S NYAGATARE Secondary School branding
     const htmlLayout = `
       <div style="font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; background-color: #f8fafc; color: #334155; margin: 0; padding: 20px;">
         <div style="max-width: 600px; margin: 20px auto; background-color: #ffffff; border-radius: 12px; overflow: hidden; border: 1px solid #e2e8f0; box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.05);">

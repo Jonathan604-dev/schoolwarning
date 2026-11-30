@@ -24,88 +24,80 @@
 # PART I: NON-TECHNICAL REPORT (BUSINESS & OPERATIONS)
 
 ## 1.1 Executive Summary
-In the modern higher education landscape, student retention is a critical indicator of institutional health, academic quality, and financial stability. At the G.S NYAGATARE — Early Warning System, managing student success across multiple campuses requires a proactive, structured, and intelligent approach. The **G.S NYAGATARE Early Warning System — Student Insight & Dropout Retention Platform** is an enterprise-grade digital workspace engineered to identify at-risk students, coordinate institutional interventions, and improve overall graduation rates.
+In Rwandan secondary schools, student retention and consistent class attendance are critical indicators of educational quality and learner success. At **G.S NYAGATARE Secondary School**, preventing absenteeism and poor academic performance requires a proactive, structured approach linking teachers, Head Teachers, and parents. The **G.S NYAGATARE Web & SMS Early Warning System** is an integrated digital platform engineered to identify at-risk secondary school students early, notify parents/guardians via SMS and web alerts, and coordinate timely follow-up support.
 
-This platform bridges the gap between raw student data (academic marks, daily lecture attendance, disciplinary records, and financial standing) and administrative decision-making. By applying weighted deterministic metrics and advanced Large Language Model (LLM) heuristics, the platform automatically flags students in high-risk categories. These flags are delivered to educators and administrators through customized, role-based dashboards, allowing them to initiate targeted counseling and academic remedies before a student decides to drop out.
+This platform bridges the gap between daily school records (daily roll call attendance, continuous assessment & examination marks, and parent communication) and early school leadership intervention. Flags are delivered to secondary school teachers and the Head Teacher through role-based dashboards, allowing them to involve families well before end-of-term examinations.
 
 ### Key Outcomes:
-* **Proactive Interventions:** Transitioning from reactive, post-semester academic reviews to live, module-level warnings.
-* **Unified Administrative Oversight:** Providing centralized management of campuses, departments, modules, teachers, and student profiles.
-* **Role-Based Workspaces:** Contextualized environments tailored to the duties of Super Admins, Campus Admins, and Teachers.
-* **Open Accessibility:** A public enrollment portal where students can securely view and update their module selection matching their academic Year.
+* **Proactive Interventions:** Transitioning from end-of-term reviews to early attendance and academic alerts.
+* **Unified School Oversight:** Providing centralized management of secondary school sections, classes, subjects, teachers, parents, and student profiles.
+* **Role-Based Workspaces:** Dedicated environments tailored to **Super Admin**, **Head Teacher**, and **Teacher at Secondary School**.
+* **Open Accessibility:** A public enrollment portal where students can verify and update their subject enrollment, plus SMS outreach for parents without smartphones.
 
 ---
 
 ## 1.2 Strategic Vision & Problem Statement
-Higher education institutions globally face a common challenge: student attrition. At the G.S NYAGATARE Early Warning System, which operates multiple campuses (including the G.S NYAGATARE Main School, Musanze Campus, and Huye Campus), managing student tracking is complex due to decentralized systems. 
+Secondary schools face ongoing challenges when student absenteeism and falling grades go unnoticed until term end. At **G.S NYAGATARE Secondary School** (`Nyagatare District, Eastern Province, Rwanda`), tracking learner attendance and parent communication manually across paper registers slowed down timely response.
 
-### The Attrition Challenge:
-When a student withdraws, it is rarely due to a single event. Typically, it is a gradual process marked by early behavioral indicators:
-1. **Attendance Drops:** Missing early-morning lectures or practical labs.
-2. **Grade Decline:** Failing or missing Continuous Assessment Tests (CATs) or midterm modules.
-3. **Financial Hardship:** Gradual delays in tuition payments (reflected in low Fees Paid percentages).
-4. **Disciplinary Incidents:** Drops in class conduct and engagement.
-
-Historically, these signals remained isolated in separate silos: attendance in physical rosters, grades in spreadsheets, and tuition logs in billing software. By the time a student's risk profile became clear, they had often already dropped out.
+### The Early-Warning Challenge:
+When a secondary school student falls behind or drops out, it is rarely due to a single event. Typically, it starts with early indicators:
+1. **Repeated Absences:** Missing morning roll call or consecutive school days (`Present`, `Absent`, `Late`, `Excused`).
+2. **Academic Decline:** Low or declining Continuous Assessment Test (CAT) and examination marks.
+3. **Delayed Parental Awareness:** Parents learning about attendance or performance problems too late in the term.
 
 ### The Strategic Solution:
-The Student Insight platform integrates these diverse variables into a unified student profile. This unified data is then processed through an early warning system. By correlating tuition payments with attendance patterns, the university can separate academic struggles from financial challenges, enabling specialized support for each student's needs.
+The G.S NYAGATARE Early Warning System brings attendance, academic performance, and parent/guardian contact records into one unified platform so teachers, Head Teachers, and families can act early together.
 
 ---
 
 ## 1.3 Stakeholders & Role-Based Workspaces
-The system defines four core user personas, each with permissions structured to protect student privacy while enabling team coordination.
+The system defines core user personas at **G.S NYAGATARE Secondary School**, each with permissions structured to protect student records while enabling close collaboration.
 
 ```
                   ┌─────────────────────────────────────────┐
-                  │          Super Administrator            │
-                  │   (Global Oversight & System Config)    │
+                  │               Super Admin               │
+                  │  (Platform Config, Users & SMS/Email)   │
                   └────────────────────┬────────────────────┘
                                        │
                   ┌────────────────────▼────────────────────┐
-                  │           Campus Administrator          │
-                  │  (Campus-Specific Roster & Operations)  │
+                  │              Head Teacher               │
+                  │   (Secondary School-Wide Management)    │
                   └────────────────────┬────────────────────┘
                                        │
                   ┌────────────────────▼────────────────────┐
-                  │                 Teacher                 │
-                  │   (Lecture Management & Interventions)  │
+                  │      Teacher at Secondary School        │
+                  │  (Assigned Classes, Marks & Attendance) │
                   └────────────────────┬────────────────────┘
                                        │
                   ┌────────────────────▼────────────────────┐
-                  │                 Student                 │
-                  │        (Self-Enrollment Portal)         │
+                  │           Students & Parents            │
+                  │    (Enrollment & Web/SMS Engagement)    │
                   └─────────────────────────────────────────┘
 ```
 
-### 👑 1. Super Administrator (University-wide Oversight)
-* **Target Audience:** Vice-Chancellors, Registrar-Generals, and Global System Admins.
-* **Oversight:** Full access to all campuses, global university indicators, audit logs, and settings.
+### 👑 1. Super Admin
+* **Target Audience:** Technical System Administrator.
+* **Oversight:** Platform configuration, user accounts, roles & permissions, SMS/Email gateways, security policies, and system audit logs (not daily attendance or marks entry).
 * **Key Tasks:**
-  * Provisioning new campuses and assigning Campus Admins.
-  * Monitoring system-wide risk trends and campus performance rankings.
-  * Reviewing global system logs to maintain administrative accountability.
-  * Broadcasting university-wide policy announcements.
+  * Creating, activating/deactivating, and resetting passwords for Head Teacher and Teacher accounts.
+  * Configuring SMS & Email notification gateways and access-control policies.
+  * Monitoring overall platform health, audit logs, and system reports.
 
-### 🏢 2. Campus Administrator (Campus Management)
-* **Target Audience:** Campus Directors, Deans, and Department Heads.
-* **Oversight:** Limited to the administrator's assigned campus (e.g., G.S NYAGATARE Main School).
+### 🏫 2. Head Teacher
+* **Target Audience:** School Administrator / Head Teacher at G.S NYAGATARE Secondary School.
+* **Oversight:** Full authorized school-wide access to student, parent, teacher, class/subject, attendance, and early-warning records.
 * **Key Tasks:**
-  * Managing campus departments (Computer Science, Business Administration, etc.).
-  * Adding modules and scheduling rosters.
-  * Registering and managing teacher profiles.
-  * Overseeing campus compliance, attendance averages, and student financial standing.
-  * Initiating campus-specific alerts and announcements.
+  * Registering students, parents/guardians, and teachers, and assigning teachers to classes and subjects.
+  * Monitoring school-wide attendance, academic performance across classes, repeated absences, and early-warning reports.
+  * Reviewing teacher follow-up activities, approving school-wide announcements, monitoring parent engagement, setting school warning thresholds, and generating school reports.
 
-### 👩‍🏫 3. Teacher Workspace (Direct Educator Control)
-* **Target Audience:** Lecturers, Module Leads, and Tutors.
-* **Oversight:** Limited to modules taught by the specific instructor.
+### 👩‍🏫 3. Teacher at Secondary School
+* **Target Audience:** Secondary school subject and class teachers.
+* **Oversight:** Strictly scoped to assigned classes and subjects.
 * **Key Tasks:**
-  * Recording student attendance.
-  * Inputting and updating CAT and exam grades.
-  * Evaluating module-level risk indicators.
-  * Accessing student profiles to schedule academic remedies.
-  * Customizing alert triggers for students requiring support.
+  * Recording daily student attendance (`Present`, `Absent`, `Late`, `Excused`) and updating authorized records.
+  * Entering CAT and examination marks and monitoring learner academic progress.
+  * Reviewing early warnings before parent SMS dispatch, logging parent calls/meetings/academic guidance, responding to parent feedback, and exporting class/subject reports.
 
 ### 🎓 4. Public Student Enrollment
 * **Target Audience:** Enrolled G.S NYAGATARE Early Warning System students.
@@ -338,7 +330,7 @@ erDiagram
 1. **`users`:** Holds user profiles for administrators and teachers.
    * `email` is enforced as unique.
    * `is_first_login` defaults to `TRUE` to prompt password changes on initial access.
-2. **`modules`:** Academic courses scheduled at the university.
+2. **`modules`:** Academic classes and subjects scheduled at G.S NYAGATARE Secondary School.
    * `created_by` references `users.id` with `ON DELETE SET NULL`.
    * Enforces average calculations (`avg_attendance`, `avg_grade`) as decimal fields.
 3. **`students`:** The primary table for retention metrics.
