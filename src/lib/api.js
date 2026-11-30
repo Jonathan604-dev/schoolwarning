@@ -422,3 +422,12 @@ export const logsAPI = {
     return request("/logs", { method: "DELETE" });
   },
 };
+
+export const contactAPI = {
+  send: async (payload) => {
+    return request("/contact", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+  },
+};

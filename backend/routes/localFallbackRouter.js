@@ -1810,5 +1810,39 @@ export function createLocalFallbackRouter() {
   router.post("/attendance/register", protect, saveOrUpdateAttendance);
   router.put("/attendance/register", protect, saveOrUpdateAttendance);
 
+  // PUBLIC CONTACT MESSAGE INQUIRY
+  router.post("/contact", (req, res) => {
+    const { fullName, phone, email, subject, message } = req.body || {};
+    if (!fullName || !message) {
+      return res.status(400).json({ success: false, message: "Full Name and Message are required." });
+    }
+    const db = readDb();
+    if (!Array.isArray(db.contactMessages)) db.contactMessages = [];
+    const entry = {
+      id: `msg-${Date.now()}`,
+      fullName: String(fullName).trim(),
+      phone: String(phone || "").trim(),
+      email: String(email || "").trim(),
+      subject: String(subject || "General Inquiry").trim(),
+      message: String(message).trim(),
+      createdAt: new Date().toISOString(),
+    };
+    db.contactMessages.unshift(entry);
+    appendAuditLog(db, {
+      user: entry.fullName,
+      role: "VISITOR",
+      action: `Submitted Contact Us message: "${entry.subject}"`,
+      category: "NOTIFICATIONS",
+      severity: "info",
+      ipAddress: req.ip || "127.0.0.1",
+    });
+    writeDb(db);
+    return res.status(201).json({
+      success: true,
+      message: "Message received! G.S NYAGATARE administration will respond shortly.",
+      contact: entry,
+    });
+  });
+
   return router;
 }
