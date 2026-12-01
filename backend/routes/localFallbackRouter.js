@@ -5,11 +5,19 @@ import fs from "fs";
 import path from "path";
 import { protect, authorize } from "../middleware/auth.js";
 import { calculateStudentRisk } from "../services/riskAnalysisService.js";
+import { sendParentIssueEmail } from "../services/emailService.js";
 import { DEFAULT_SYSTEM_SETTINGS, DEFAULT_ROLES_MATRIX } from "./settingsRoutes.js";
 
 const DB_FILE = path.join(process.cwd(), ".local-db.json");
 const JWT_SECRET = process.env.JWT_SECRET || "uk_retention_intelligence_secret_key_2026";
 const SERVER_BOOT_TIME = Date.now();
+const DEFAULT_CONTACT_INFO = {
+  address: "G.S NYAGATARE, Nyagatare II Village, Nyagatare Cell, Nyagatare Sector, Nyagatare District, Eastern Province, Rwanda",
+  phone: "+250 788 100 100",
+  email: "info@gsnyagatare.rw",
+  website: "https://gsnyagatare.rw",
+  officeHours: "School Office Hours: Mon – Fri • 07:30 – 17:00 CAT",
+};
 
 function defaultPermsForRole(role) {
   const found = DEFAULT_ROLES_MATRIX.find((r) => r.role === String(role || "").toUpperCase());
@@ -62,6 +70,127 @@ function appendAuditLog(db, { user = "System", role = "SYSTEM", action, category
   if (db.auditLogs.length > 250) {
     db.auditLogs = db.auditLogs.slice(0, 250);
   }
+}
+
+function collectParentContacts(student = {}, parentRecord = null) {
+  const splitTokens = (val) =>
+    String(val || "")
+      .split(/[,/;]+/)
+      .map((item) => item.trim())
+      .filter(Boolean);
+
+  const phones = Array.from(
+    new Set([
+      ...splitTokens(student?.fatherPhone),
+      ...splitTokens(student?.motherPhone),
+      ...splitTokens(student?.parentPhone),
+      ...(Array.isArray(student?.parentPhones) ? student.parentPhones.flatMap(splitTokens) : []),
+      ...splitTokens(parentRecord?.fatherPhone),
+      ...splitTokens(parentRecord?.motherPhone),
+      ...splitTokens(parentRecord?.phone),
+      ...(Array.isArray(parentRecord?.phones) ? parentRecord.phones.flatMap(splitTokens) : []),
+    ])
+  );
+  const emails = Array.from(
+    new Set(
+      [
+        ...splitTokens(student?.fatherEmail),
+        ...splitTokens(student?.motherEmail),
+        ...splitTokens(student?.parentEmail),
+        ...(Array.isArray(student?.parentEmails) ? student.parentEmails.flatMap(splitTokens) : []),
+        ...splitTokens(parentRecord?.fatherEmail),
+        ...splitTokens(parentRecord?.motherEmail),
+        ...splitTokens(parentRecord?.email),
+        ...(Array.isArray(parentRecord?.emails) ? parentRecord.emails.flatMap(splitTokens) : []),
+      ]
+        .map((e) => e.toLowerCase())
+        .filter((e) => e.includes("@"))
+    )
+  );
+  return { phones, emails };
+}
+
+async function dispatchParentIssueAlerts(
+  db,
+  { student, parentRecord = null, subject, message, actorName = "School Staff", actorRole = "TEACHER", ipAddress = "127.0.0.1" }
+) {
+  const cfg = { ...DEFAULT_SYSTEM_SETTINGS, ...(db.systemSettings || {}) };
+  const linkedParent =
+    parentRecord ||
+    (db.parents || []).find((p) => p.id === student?.parentId || (student?.id && p.studentId === student.id)) ||
+    null;
+
+  const { phones, emails } = collectParentContacts(student, linkedParent);
+  if (!Array.isArray(db.notificationLogs)) db.notificationLogs = [];
+
+  const today = new Date().toISOString().slice(0, 10);
+  const recipientNames = linkedParent?.name || student?.parentName || "Father / Mother";
+  let smsDispatched = false;
+  let emailDispatched = false;
+
+  if (cfg.smsEnabled !== false && phones.length > 0) {
+    smsDispatched = true;
+    if (linkedParent) {
+      linkedParent.smsSentCount = Number(linkedParent.smsSentCount || 0) + phones.length;
+      linkedParent.lastContacted = today;
+      if (linkedParent.engagementStatus === "Pending Reply") linkedParent.engagementStatus = "Contacted";
+    }
+    db.notificationLogs.unshift({
+      id: `notif-sms-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+      channel: "SMS",
+      studentId: student?.id || linkedParent?.studentId || null,
+      studentName: student?.name || linkedParent?.studentName || "Learner",
+      recipients: phones,
+      subject,
+      message,
+      createdAt: new Date().toISOString(),
+    });
+    appendAuditLog(db, {
+      user: actorName,
+      role: actorRole,
+      action: `Sent SMS alert to parent(s) [${phones.join(", ")}] for ${student?.name || linkedParent?.studentName}: ${subject}`,
+      category: "NOTIFICATIONS",
+      severity: "info",
+      ipAddress,
+    });
+  }
+
+  if (cfg.emailEnabled !== false && emails.length > 0) {
+    const emailResult = await sendParentIssueEmail({
+      toEmails: emails,
+      parentName: recipientNames,
+      studentName: student?.name || linkedParent?.studentName || "Learner",
+      issueTitle: subject,
+      issueDetails: message,
+      attendance: student?.attendance !== undefined ? Number(student.attendance) : undefined,
+      avgGrade: student?.avgGrade !== undefined ? Number(student.avgGrade) : undefined,
+    });
+    emailDispatched = Array.isArray(emailResult?.sent) ? emailResult.sent.length > 0 : true;
+    db.notificationLogs.unshift({
+      id: `notif-mail-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+      channel: "EMAIL",
+      studentId: student?.id || linkedParent?.studentId || null,
+      studentName: student?.name || linkedParent?.studentName || "Learner",
+      recipients: emails,
+      subject,
+      message,
+      createdAt: new Date().toISOString(),
+    });
+    appendAuditLog(db, {
+      user: actorName,
+      role: actorRole,
+      action: `Sent Email notice to parent(s) [${emails.join(", ")}] for ${student?.name || linkedParent?.studentName}: ${subject}`,
+      category: "NOTIFICATIONS",
+      severity: "info",
+      ipAddress,
+    });
+  }
+
+  if (db.notificationLogs.length > 300) {
+    db.notificationLogs = db.notificationLogs.slice(0, 300);
+  }
+
+  return { phones, emails, smsDispatched, emailDispatched };
 }
 
 function signToken(payload) {
@@ -419,6 +548,62 @@ function createInitialDb() {
   };
 }
 
+function generateNextRegNo(students = []) {
+  const year = new Date().getFullYear();
+  const used = new Set(students.map((s) => String(s.regNo || "").trim().toLowerCase()));
+  let seq = students.length + 1;
+  while (used.has(`gsn-${year}-${String(seq).padStart(3, "0")}`)) {
+    seq += 1;
+  }
+  return `GSN-${year}-${String(seq).padStart(3, "0")}`;
+}
+
+function buildStudentEnrollmentPayload(db, student) {
+  const enrolledModuleIds = db.enrollments
+    .filter((e) => e.studentId === student.id)
+    .map((e) => e.moduleId);
+  if (student.moduleId && !enrolledModuleIds.includes(student.moduleId)) {
+    enrolledModuleIds.push(student.moduleId);
+  }
+  const modules = db.modules.map((m) => {
+    const t = db.users.find((u) => u.id === m.createdBy || u.id === m.teacherId);
+    return { ...m, teacherName: t?.name || m.teacherName || "Class Teacher" };
+  });
+  const enrolledModules = modules.filter((m) => enrolledModuleIds.includes(m.id));
+  const linkedParent =
+    (db.parents || []).find((p) => p.id === student.parentId || p.studentId === student.id) || null;
+  const interventions = (db.interventions || []).filter((i) => i.studentId === student.id);
+  const recentAttendance = (db.attendanceRecords || [])
+    .filter((rec) => rec.attendanceMap && Object.prototype.hasOwnProperty.call(rec.attendanceMap, student.id))
+    .slice(-8)
+    .reverse()
+    .map((rec) => {
+      const sess = (db.sessions || []).find((x) => x.id === rec.sessionId);
+      const mod = db.modules.find((m) => m.id === rec.moduleId);
+      return {
+        id: rec.id,
+        date: sess?.date || (rec.updatedAt ? String(rec.updatedAt).slice(0, 10) : ""),
+        sessionName: sess?.name || "Class Roll Call",
+        moduleCode: mod?.code || "",
+        moduleName: mod?.name || "Subject",
+        status: rec.attendanceMap[student.id],
+      };
+    });
+
+  return {
+    student: {
+      ...student,
+      parentName: student.parentName || linkedParent?.name || null,
+      parentPhone: student.parentPhone || linkedParent?.phone || null,
+      enrolledModules,
+      interventions,
+      recentAttendance,
+    },
+    modules,
+    enrolledModuleIds,
+  };
+}
+
 function readDb() {
   try {
     if (fs.existsSync(DB_FILE)) {
@@ -439,6 +624,21 @@ function readDb() {
       if (!Array.isArray(parsed.parents)) {
         parsed.parents = createInitialDb().parents;
         changed = true;
+      }
+      if (!parsed.contactInfo || typeof parsed.contactInfo !== "object") {
+        parsed.contactInfo = { ...DEFAULT_CONTACT_INFO };
+        changed = true;
+      }
+      if (!Array.isArray(parsed.contactMessages)) {
+        parsed.contactMessages = [];
+        changed = true;
+      } else {
+        parsed.contactMessages.forEach((m) => {
+          if (!m.status) {
+            m.status = "Unread";
+            changed = true;
+          }
+        });
       }
       if (Array.isArray(parsed.announcements)) {
         parsed.announcements.forEach((a) => {
@@ -467,6 +667,18 @@ function readDb() {
           }
         }
       }
+      if (Array.isArray(parsed.students)) {
+        parsed.students.forEach((s, idx) => {
+          if (!s.id) {
+            s.id = `stu-${Date.now()}-${idx + 1}`;
+            changed = true;
+          }
+          if (!s.regNo || !String(s.regNo).trim()) {
+            s.regNo = generateNextRegNo(parsed.students);
+            changed = true;
+          }
+        });
+      }
       if (Array.isArray(parsed.modules)) {
         const m2 = parsed.modules.find((m) => m.id === "m2");
         if (m2 && m2.createdBy === "user-teacher") {
@@ -487,11 +699,25 @@ function readDb() {
   return initial;
 }
 
+const teacherDashboardCache = new Map();
+const modulesListCache = new Map();
+const studentsListCache = new Map();
+const attendanceListCache = new Map();
+const TEACHER_CACHE_TTL_MS = 15000;
+
 function writeDb(db) {
+  teacherDashboardCache.clear();
+  modulesListCache.clear();
+  studentsListCache.clear();
+  attendanceListCache.clear();
   fs.writeFileSync(DB_FILE, JSON.stringify(db, null, 2));
 }
 
 function emitChange(req, type, payload = {}) {
+  teacherDashboardCache.clear();
+  modulesListCache.clear();
+  studentsListCache.clear();
+  attendanceListCache.clear();
   const io = req.app?.get("io");
   if (io) io.emit("db_change", { type, ...payload });
 }
@@ -742,6 +968,193 @@ export function createLocalFallbackRouter() {
           })),
       },
     });
+  });
+
+  router.get("/analytics/teacher-dashboard", protect, (req, res) => {
+    const period = req.query.period === "term" ? "term" : "month";
+    const cacheKey = `${req.user?.id || "anon"}:${period}`;
+    const cached = teacherDashboardCache.get(cacheKey);
+    if (cached && Date.now() - cached.ts < TEACHER_CACHE_TTL_MS) {
+      return res.status(200).json({ ...cached.payload, cached: true });
+    }
+
+    const db = readDb();
+    const cfg = { ...DEFAULT_SYSTEM_SETTINGS, ...(db.systemSettings || {}) };
+    const attendanceLimit = Number(cfg.attendanceLimit || 80);
+    const gpaWarningLimit = Number(cfg.gpaWarningLimit || 60);
+
+    const assignedIds = getAssignedModuleIds(db, req.user);
+    const teacherModules = db.modules.filter((m) => assignedIds.includes(m.id));
+    const teacherStudents = db.students.filter((s) => canTeacherAccessStudent(db, req.user, s.id));
+
+    const studentsCount = teacherStudents.length;
+    const avgAttendance = studentsCount
+      ? Number(
+        (
+          teacherStudents.reduce((acc, s) => acc + Number(s.attendance || 0), 0) / studentsCount
+        ).toFixed(1)
+      )
+      : 0;
+
+    // Real Attendance Overview series from actual saved attendance registers + sessions
+    const now = Date.now();
+    const monthCutoff = now - 30 * 24 * 60 * 60 * 1000;
+    const relevantRecords = (db.attendanceRecords || [])
+      .filter((r) => assignedIds.includes(r.moduleId))
+      .map((rec) => {
+        const sess = (db.sessions || []).find((x) => x.id === rec.sessionId);
+        const dateStr = sess?.date || (rec.updatedAt ? String(rec.updatedAt).slice(0, 10) : "");
+        const ts = dateStr ? Date.parse(dateStr) || Date.parse(rec.updatedAt || "") || 0 : 0;
+        const map = rec.attendanceMap || {};
+        const statuses = Object.values(map);
+        let pct = null;
+        if (statuses.length > 0) {
+          let weighted = 0;
+          statuses.forEach((st) => {
+            if (st === "present" || st === "excused") weighted += 1;
+            else if (st === "late") weighted += 0.75;
+          });
+          pct = Math.round((weighted / statuses.length) * 100);
+        }
+        return {
+          moduleId: rec.moduleId,
+          sessionId: rec.sessionId,
+          label: sess?.name ? `${dateStr} (${sess.name})` : dateStr || "Roll Call",
+          shortLabel: dateStr || sess?.name || "Session",
+          date: dateStr,
+          ts,
+          pct,
+        };
+      })
+      .filter((r) => r.pct !== null && (period === "term" || !r.ts || r.ts >= monthCutoff))
+      .sort((a, b) => a.ts - b.ts);
+
+    const chartClasses = teacherModules.slice(0, 3).map((m) => ({
+      id: m.id,
+      code: m.code,
+      name: m.name,
+      level: m.level || "Senior 1",
+    }));
+
+    const seriesMap = new Map();
+    relevantRecords.forEach((r) => {
+      const key = `${r.date || r.shortLabel}`;
+      if (!seriesMap.has(key)) {
+        seriesMap.set(key, { label: r.shortLabel, date: r.date });
+      }
+      seriesMap.get(key)[r.moduleId] = r.pct;
+    });
+    const attendanceSeries = Array.from(seriesMap.values());
+
+    // Today's live register check
+    const todayStr = new Date().toISOString().slice(0, 10);
+    const todayRecords = relevantRecords.filter((r) => r.date === todayStr);
+    const todayAttendance = todayRecords.length
+      ? Number(
+        (todayRecords.reduce((acc, r) => acc + Number(r.pct || 0), 0) / todayRecords.length).toFixed(1)
+      )
+      : avgAttendance;
+
+    const getReason = (s) => {
+      if (Number(s.missedDays || 0) >= Number(cfg.repeatedAbsenceDays || 3)) {
+        return `Repeated absences (${s.missedDays} days)`;
+      }
+      if (Number(s.attendance || 0) < attendanceLimit) {
+        return `Attendance ${s.attendance}%`;
+      }
+      if (Number(s.avgGrade || 0) < gpaWarningLimit) {
+        return `Low performance (${s.avgGrade}%)`;
+      }
+      return `Att ${s.attendance}% • Avg ${s.avgGrade}%`;
+    };
+
+    const flaggedStudents = teacherStudents
+      .filter(
+        (s) =>
+          s.riskLevel === "High" ||
+          s.riskLevel === "Medium" ||
+          Number(s.attendance || 0) < attendanceLimit ||
+          Number(s.avgGrade || 0) < gpaWarningLimit
+      )
+      .sort((a, b) => {
+        const order = { High: 0, Medium: 1, Low: 2 };
+        return (order[a.riskLevel] ?? 2) - (order[b.riskLevel] ?? 2);
+      })
+      .map((s) => {
+        const mod = db.modules.find((m) => m.id === s.moduleId);
+        return {
+          id: s.id,
+          name: s.name,
+          regNo: s.regNo,
+          level: s.level || "Senior 1",
+          courseCode: mod?.code || "",
+          riskLevel: s.riskLevel || "Medium",
+          attendance: Number(s.attendance || 0),
+          avgGrade: Number(s.avgGrade || 0),
+          missedDays: Number(s.missedDays || 0),
+          reason: getReason(s),
+          warningReviewed: Boolean(s.warningReviewed),
+          warningReviewedAt: s.warningReviewedAt || null,
+          parentName: s.parentName || null,
+        };
+      });
+
+    const studentPerformance = teacherStudents.map((s) => {
+      const mod = db.modules.find((m) => m.id === s.moduleId);
+      const avg = Number(s.avgGrade || 0);
+      let status = "Needs Support";
+      if (avg >= 75 && s.riskLevel === "Low") status = "Good";
+      else if (avg >= gpaWarningLimit && s.riskLevel !== "High") status = "On Track";
+      return {
+        id: s.id,
+        name: s.name,
+        regNo: s.regNo,
+        level: s.level || "Senior 1",
+        courseCode: mod?.code || "",
+        attendance: Number(s.attendance || 0),
+        avgGrade: avg,
+        riskLevel: s.riskLevel || "Low",
+        status,
+      };
+    });
+
+    const recentAnnouncements = (db.announcements || [])
+      .filter((a) => !a.status || a.status === "approved")
+      .slice(0, 5)
+      .map((a) => ({
+        id: a.id,
+        title: a.title,
+        message: a.message || a.content || "",
+        sender: a.sender || a.authorName || "Administration",
+        date: a.date || (a.createdAt ? String(a.createdAt).slice(0, 10) : ""),
+        createdAt: a.createdAt || null,
+      }));
+
+    const payload = {
+      success: true,
+      cached: false,
+      generatedAt: new Date().toISOString(),
+      period,
+      summary: {
+        myClassesCount: teacherModules.length,
+        totalStudentsCount: studentsCount,
+        todayAttendance,
+        avgAttendance,
+        recordedTodaySessions: todayRecords.length,
+        totalRecordedSessions: relevantRecords.length,
+        atRiskCount: flaggedStudents.length,
+        attendanceLimit,
+        gpaWarningLimit,
+      },
+      chartClasses,
+      attendanceSeries,
+      earlyWarnings: flaggedStudents,
+      studentPerformance,
+      recentAnnouncements,
+    };
+
+    teacherDashboardCache.set(cacheKey, { ts: Date.now(), payload });
+    return res.status(200).json(payload);
   });
 
   // CAMPUSES
@@ -1104,29 +1517,42 @@ export function createLocalFallbackRouter() {
     emitChange(req, "parent_change");
     return res.status(200).json({ success: true, message: "Parent/Guardian deleted." });
   });
-  router.post("/parents/:id/sms", protect, (req, res) => {
+  router.post("/parents/:id/sms", protect, async (req, res) => {
     const db = readDb();
     const parent = (db.parents || []).find((p) => p.id === req.params.id);
     if (!parent) return res.status(404).json({ success: false, message: "Parent/Guardian not found." });
     if (req.user?.role === "TEACHER" && (!parent.studentId || !canTeacherAccessStudent(db, req.user, parent.studentId))) {
       return res.status(403).json({ success: false, message: "Access denied: Parent belongs to an unassigned student." });
     }
-    parent.smsSentCount = Number(parent.smsSentCount || 0) + 1;
-    parent.lastContacted = new Date().toISOString().slice(0, 10);
-    if (parent.engagementStatus === "Pending Reply") parent.engagementStatus = "Contacted";
-    appendAuditLog(db, {
-      user: req.user?.name || "School Staff",
-      role: req.user?.role || "TEACHER",
-      action: `Dispatched SMS to ${parent.name} (${parent.phone}) regarding ${parent.studentName}`,
-      category: "NOTIFICATIONS",
-      severity: "info",
+    const student = db.students.find((s) => s.id === parent.studentId) || null;
+    const msgText =
+      req.body?.message ||
+      `G.S NYAGATARE update regarding ${parent.studentName}: please contact the school office or class teacher for follow-up.`;
+    const subjectText = req.body?.subject || "School Parent Alert";
+
+    const dispatched = await dispatchParentIssueAlerts(db, {
+      student,
+      parentRecord: parent,
+      subject: subjectText,
+      message: msgText,
+      actorName: req.user?.name || "School Staff",
+      actorRole: req.user?.role || "TEACHER",
       ipAddress: req.ip || "127.0.0.1",
     });
+
     writeDb(db);
     emitChange(req, "parent_change", { id: parent.id });
+    const channels = [
+      dispatched.phones.length ? `SMS to ${dispatched.phones.join(", ")}` : null,
+      dispatched.emails.length ? `Email to ${dispatched.emails.join(", ")}` : null,
+    ].filter(Boolean);
     return res.status(200).json({
       success: true,
-      message: `SMS sent to ${parent.name} (${parent.phone}).`,
+      message: channels.length
+        ? `Dispatched ${channels.join(" and ")} for ${parent.studentName}.`
+        : `Logged follow-up for ${parent.name} (no parent phone/email configured).`,
+      notifiedPhones: dispatched.phones,
+      notifiedEmails: dispatched.emails,
       parent,
     });
   });
@@ -1295,6 +1721,12 @@ export function createLocalFallbackRouter() {
   });
 
   router.get("/modules", protect, (req, res) => {
+    const cacheKey = `${req.user?.id || "anon"}:${req.user?.role || "GUEST"}`;
+    const cached = modulesListCache.get(cacheKey);
+    if (cached && Date.now() - cached.ts < TEACHER_CACHE_TTL_MS) {
+      return res.status(200).json({ ...cached.payload, cached: true });
+    }
+
     const db = readDb();
     let list = [...db.modules];
     if (req.user?.role === "TEACHER" && !hasExtraAccess(db, req.user)) {
@@ -1310,33 +1742,85 @@ export function createLocalFallbackRouter() {
         teacherName: assignedTeacher?.name || m.teacherName || "Unassigned",
         enrolled: enrolledStudents.length,
         avgAttendance: enrolledStudents.length
-          ? Number((enrolledStudents.reduce((a, s) => a + s.attendance, 0) / enrolledStudents.length).toFixed(1))
-          : 100,
+          ? Number((enrolledStudents.reduce((a, s) => a + Number(s.attendance || 0), 0) / enrolledStudents.length).toFixed(1))
+          : 0,
         avgGrade: enrolledStudents.length
-          ? Number((enrolledStudents.reduce((a, s) => a + s.avgGrade, 0) / enrolledStudents.length).toFixed(1))
+          ? Number((enrolledStudents.reduce((a, s) => a + Number(s.avgGrade || 0), 0) / enrolledStudents.length).toFixed(1))
           : 0,
         atRisk: enrolledStudents.filter((s) => s.riskLevel === "High").length,
       };
     });
-    return res.status(200).json({ success: true, modules });
+    const payload = { success: true, cached: false, count: modules.length, modules };
+    modulesListCache.set(cacheKey, { ts: Date.now(), payload });
+    return res.status(200).json(payload);
+  });
+  router.get("/modules/:id", protect, (req, res) => {
+    const db = readDb();
+    const mod = db.modules.find((m) => m.id === req.params.id);
+    if (!mod) return res.status(404).json({ success: false, message: "Class/Subject not found." });
+    if (req.user?.role === "TEACHER" && !canTeacherAccessModule(db, req.user, mod.id)) {
+      return res.status(403).json({
+        success: false,
+        message: "Access denied: This class/subject is outside your assigned responsibilities.",
+      });
+    }
+    const enrolledIds = db.enrollments.filter((e) => e.moduleId === mod.id).map((e) => e.studentId);
+    const enrolledStudents = db.students.filter((s) => enrolledIds.includes(s.id) || s.moduleId === mod.id);
+    const assignedTeacher = db.users.find((u) => u.id === (mod.teacherId || mod.createdBy));
+    return res.status(200).json({
+      success: true,
+      module: {
+        ...mod,
+        teacherId: assignedTeacher?.id || mod.teacherId || mod.createdBy || null,
+        teacherName: assignedTeacher?.name || mod.teacherName || "Unassigned",
+        enrolled: enrolledStudents.length,
+        avgAttendance: enrolledStudents.length
+          ? Number((enrolledStudents.reduce((a, s) => a + Number(s.attendance || 0), 0) / enrolledStudents.length).toFixed(1))
+          : 0,
+        avgGrade: enrolledStudents.length
+          ? Number((enrolledStudents.reduce((a, s) => a + s.avgGrade, 0) / enrolledStudents.length).toFixed(1))
+          : 0,
+        atRisk: enrolledStudents.filter((s) => s.riskLevel === "High").length,
+        students: enrolledStudents,
+      },
+    });
   });
   router.post("/modules", protect, (req, res) => {
     const db = readDb();
-    if (req.user?.role === "TEACHER" && !hasExtraAccess(db, req.user)) {
-      return res.status(403).json({
-        success: false,
-        message: "Access denied: Only School Administrators can create classes/subjects unless extra permission is granted.",
-      });
+    const { code, name, department, level, semester, maxCat, maxExam, teacherId } = req.body || {};
+    if (!code || !name) {
+      return res.status(400).json({ success: false, message: "Class/Subject code and name are required." });
     }
-    const assignedTeacher = db.users.find((u) => u.id === (req.body.teacherId || req.user.id));
+    const cleanCode = String(code).trim().toUpperCase();
+    if (db.modules.some((m) => String(m.code || "").trim().toUpperCase() === cleanCode)) {
+      return res.status(400).json({ success: false, message: `A class/subject with code "${cleanCode}" already exists.` });
+    }
+
+    const isTeacher = req.user?.role === "TEACHER" && !hasExtraAccess(db, req.user);
+    const targetTeacherId = isTeacher ? req.user.id : (teacherId || req.user.id);
+    const assignedTeacher = db.users.find((u) => u.id === targetTeacherId);
     const mod = {
       id: `m-${Date.now()}`,
-      ...req.body,
-      teacherId: assignedTeacher?.id || req.body.teacherId || req.user.id,
-      teacherName: assignedTeacher?.name || req.body.teacherName || "Class Teacher",
-      createdBy: req.body.teacherId || req.user.id,
+      code: cleanCode,
+      name: String(name).trim(),
+      department: department || req.user?.department || "Mathematics & Sciences",
+      semester: semester || "Term 2 2026",
+      maxCat: Number(maxCat || 40),
+      maxExam: Number(maxExam || 60),
+      level: level || "Senior 1",
+      teacherId: assignedTeacher?.id || targetTeacherId,
+      teacherName: assignedTeacher?.name || req.user?.name || "Class Teacher",
+      createdBy: assignedTeacher?.id || targetTeacherId,
     };
     db.modules.push(mod);
+    appendAuditLog(db, {
+      user: req.user?.name || "Teacher",
+      role: req.user?.role || "TEACHER",
+      action: `Created class/subject ${mod.code} (${mod.name} - ${mod.level})`,
+      category: "USER_MANAGEMENT",
+      severity: "info",
+      ipAddress: req.ip || "127.0.0.1",
+    });
     writeDb(db);
     emitChange(req, "module_change", { id: mod.id });
     return res.status(201).json({ success: true, module: mod });
@@ -1364,40 +1848,56 @@ export function createLocalFallbackRouter() {
   });
   router.delete("/modules/:id", protect, (req, res) => {
     const db = readDb();
-    if (req.user?.role === "TEACHER" && !hasExtraAccess(db, req.user)) {
+    if (req.user?.role === "TEACHER" && !canTeacherAccessModule(db, req.user, req.params.id)) {
       return res.status(403).json({
         success: false,
-        message: "Access denied: Only School Administrators can remove classes/subjects.",
+        message: "Access denied: You can only remove classes/subjects assigned to your account.",
       });
     }
     db.modules = db.modules.filter((m) => m.id !== req.params.id);
     writeDb(db);
+    emitChange(req, "module_change");
     return res.status(200).json({ success: true, message: "Module removed." });
   });
 
   // STUDENTS & ENROLLMENT & INTERVENTIONS
   router.post("/students/verify-enrollment", (req, res) => {
-    const { regNo } = req.body || {};
+    const { regNo, studentId } = req.body || {};
     const db = readDb();
-    const clean = String(regNo || "").trim().toLowerCase();
+    const clean = String(regNo || studentId || "").trim().toLowerCase();
+    if (!clean) {
+      return res.status(400).json({ success: false, message: "Please enter a Registration Number or Student ID." });
+    }
     const student = db.students.find(
-      (s) => (s.regNo || "").toLowerCase() === clean || s.id.toLowerCase() === clean,
+      (s) =>
+        String(s.regNo || "").trim().toLowerCase() === clean ||
+        String(s.id || "").trim().toLowerCase() === clean,
     );
-    if (!student) return res.status(404).json({ success: false, message: "Student registration number not found." });
-    const modules = db.modules.map((m) => {
-      const t = db.users.find((u) => u.id === m.createdBy);
-      return { ...m, teacherName: t?.name || "Class Teacher" };
-    });
-    const enrolledModuleIds = db.enrollments.filter((e) => e.studentId === student.id).map((e) => e.moduleId);
-    return res.status(200).json({ success: true, student, modules, enrolledModuleIds });
+    if (!student) {
+      return res.status(404).json({
+        success: false,
+        message: "No registered student matches that Registration Number or Student ID.",
+      });
+    }
+    const payload = buildStudentEnrollmentPayload(db, student);
+    return res.status(200).json({ success: true, ...payload });
   });
   router.post("/students/enroll", (req, res) => {
     const { studentId, moduleIds = [] } = req.body || {};
     const db = readDb();
+    const student = db.students.find((s) => s.id === studentId);
+    if (!student) {
+      return res.status(404).json({ success: false, message: "Student profile not found." });
+    }
     db.enrollments = db.enrollments.filter((e) => e.studentId !== studentId);
     for (const mId of moduleIds) db.enrollments.push({ studentId, moduleId: mId });
+    if (moduleIds.length > 0) {
+      student.moduleId = moduleIds[0];
+    }
     writeDb(db);
-    return res.status(200).json({ success: true, message: "Self-enrollment updated." });
+    emitChange(req, "student_change", { id: studentId });
+    const payload = buildStudentEnrollmentPayload(db, student);
+    return res.status(200).json({ success: true, message: "Self-enrollment updated.", ...payload });
   });
   router.get("/students/interventions/recent", protect, (req, res) => {
     const db = readDb();
@@ -1425,6 +1925,12 @@ export function createLocalFallbackRouter() {
     return res.status(200).json({ success: true, message: "All student risk profiles recalculated." });
   });
   router.get("/students", protect, (req, res) => {
+    const cacheKey = `${req.user?.id || "anon"}:${req.user?.role || "GUEST"}:${JSON.stringify(req.query || {})}`;
+    const cached = studentsListCache.get(cacheKey);
+    if (cached && Date.now() - cached.ts < TEACHER_CACHE_TTL_MS) {
+      return res.status(200).json({ ...cached.payload, cached: true });
+    }
+
     const db = readDb();
     let list = [...db.students];
     if (req.user?.role === "TEACHER" && !hasExtraAccess(db, req.user)) {
@@ -1432,7 +1938,13 @@ export function createLocalFallbackRouter() {
     }
     if (req.query.search) {
       const q = String(req.query.search).toLowerCase();
-      list = list.filter((s) => s.name.toLowerCase().includes(q) || s.email.toLowerCase().includes(q) || (s.regNo || "").toLowerCase().includes(q));
+      list = list.filter(
+        (s) =>
+          s.name.toLowerCase().includes(q) ||
+          s.email.toLowerCase().includes(q) ||
+          (s.regNo || "").toLowerCase().includes(q) ||
+          (s.id || "").toLowerCase().includes(q),
+      );
     }
     if (req.query.riskLevel && req.query.riskLevel !== "all") {
       list = list.filter((s) => s.riskLevel.toLowerCase() === String(req.query.riskLevel).toLowerCase());
@@ -1452,9 +1964,17 @@ export function createLocalFallbackRouter() {
     }
     list = list.map((s) => {
       const mod = db.modules.find((m) => m.id === s.moduleId);
-      return { ...s, courseCode: mod?.code, courseName: mod?.name };
+      const enrolledModuleIds = Array.from(
+        new Set([
+          ...(s.moduleId ? [s.moduleId] : []),
+          ...db.enrollments.filter((e) => e.studentId === s.id).map((e) => e.moduleId),
+        ])
+      );
+      return { ...s, courseCode: mod?.code, courseName: mod?.name, enrolledModuleIds };
     });
-    return res.status(200).json({ success: true, count: list.length, students: list });
+    const payload = { success: true, cached: false, count: list.length, students: list };
+    studentsListCache.set(cacheKey, { ts: Date.now(), payload });
+    return res.status(200).json(payload);
   });
   router.get("/students/:id", protect, (req, res) => {
     const db = readDb();
@@ -1479,29 +1999,146 @@ export function createLocalFallbackRouter() {
   });
   router.post("/students", protect, async (req, res) => {
     const db = readDb();
-    const r = await calculateStudentRisk(Number(req.body.attendance || 90), Number(req.body.avgGrade || 75), {});
-    const linkedParent = (db.parents || []).find((p) => p.id === req.body.parentId);
+    if (!req.body?.name || !req.body?.email) {
+      return res.status(400).json({ success: false, message: "Student name and email are required." });
+    }
+    const requestedReg = String(req.body.regNo || "").trim();
+    const finalRegNo = requestedReg || generateNextRegNo(db.students);
+    if (db.students.some((s) => String(s.regNo || "").trim().toLowerCase() === finalRegNo.toLowerCase())) {
+      return res.status(400).json({ success: false, message: `Registration number "${finalRegNo}" already exists.` });
+    }
+    const requestedId = String(req.body.id || "").trim();
+    const finalId =
+      requestedId && !db.students.some((s) => s.id.toLowerCase() === requestedId.toLowerCase())
+        ? requestedId
+        : `stu-${Date.now()}`;
+
+    const assignedModIds = getAssignedModuleIds(db, req.user);
+    const modId =
+      req.body.moduleId ||
+      (req.user?.role === "TEACHER" ? assignedModIds[0] : null) ||
+      db.modules[0]?.id ||
+      "m1";
+
+    if (req.user?.role === "TEACHER" && !canTeacherAccessModule(db, req.user, modId)) {
+      return res.status(403).json({
+        success: false,
+        message: "Access denied: You can only register students into your own classes.",
+      });
+    }
+
+    const targetMod = db.modules.find((m) => m.id === modId);
+    const hasInitialMetrics = req.body.attendance !== undefined || req.body.avgGrade !== undefined;
+    const attendanceVal = req.body.attendance !== undefined ? Number(req.body.attendance) : 0;
+    const gradeVal = req.body.avgGrade !== undefined ? Number(req.body.avgGrade) : 0;
+    const r = hasInitialMetrics
+      ? await calculateStudentRisk(attendanceVal, gradeVal, {})
+      : {
+        riskLevel: "Low",
+        confidenceScore: 10,
+        analysis: {
+          description: "Newly registered learner — awaiting first roll-call and assessment marks.",
+          recommendations: ["Record daily attendance", "Enter CAT and examination scores once available"],
+        },
+      };
+
+    const fatherName = String(req.body.fatherName || "").trim();
+    const motherName = String(req.body.motherName || "").trim();
+    const fatherPhoneClean = String(req.body.fatherPhone || "").trim();
+    const motherPhoneClean = String(req.body.motherPhone || "").trim();
+    const fatherEmailClean = String(req.body.fatherEmail || "").trim();
+    const motherEmailClean = String(req.body.motherEmail || "").trim();
+
+    const combinedParentName =
+      String(req.body.parentName || "").trim() ||
+      [fatherName, motherName].filter(Boolean).join(" & ");
+    const parentPhones = Array.from(
+      new Set([fatherPhoneClean, motherPhoneClean, String(req.body.parentPhone || "").trim()].filter(Boolean))
+    );
+    const parentEmails = Array.from(
+      new Set(
+        [fatherEmailClean, motherEmailClean, String(req.body.parentEmail || "").trim()]
+          .map((e) => e.toLowerCase())
+          .filter((e) => e.includes("@"))
+      )
+    );
+    const parentPhoneClean = parentPhones[0] || "";
+    const parentEmailClean = parentEmails[0] || "";
+    const locationAddress = [
+      req.body.village,
+      req.body.cell,
+      req.body.sector,
+      req.body.district,
+    ]
+      .map((x) => String(x || "").trim())
+      .filter(Boolean)
+      .join(", ");
+
+    let linkedParent = (db.parents || []).find((p) => p.id === req.body.parentId) || null;
+    if (!linkedParent && combinedParentName && (parentPhoneClean || parentEmailClean)) {
+      linkedParent = {
+        id: `par-${Date.now()}`,
+        name: combinedParentName,
+        fatherName: fatherName || null,
+        motherName: motherName || null,
+        fatherPhone: fatherPhoneClean || null,
+        motherPhone: motherPhoneClean || null,
+        fatherEmail: fatherEmailClean || null,
+        motherEmail: motherEmailClean || null,
+        phones: parentPhones,
+        emails: parentEmails,
+        phone: parentPhones.join(" / "),
+        email: parentEmails.join(", "),
+        address: locationAddress || "Nyagatare District",
+        relationship: fatherName && motherName ? "Parents" : req.body.parentRelationship || "Guardian",
+        studentId: finalId,
+        studentName: String(req.body.name).trim(),
+        engagementStatus: "Registered",
+        smsSentCount: 0,
+        lastContacted: null,
+        feedback: [],
+      };
+      if (!Array.isArray(db.parents)) db.parents = [];
+      db.parents.unshift(linkedParent);
+    }
+
     const stu = {
-      id: `stu-${Date.now()}`,
-      name: req.body.name,
-      email: req.body.email,
-      department: req.body.department || "Mathematics & Sciences",
-      attendance: Number(req.body.attendance || 90),
-      avgGrade: Number(req.body.avgGrade || 75),
+      id: finalId,
+      name: String(req.body.name).trim(),
+      email: String(req.body.email).trim(),
+      dateOfBirth: req.body.dateOfBirth ? String(req.body.dateOfBirth).trim() : null,
+      years: req.body.years ? String(req.body.years).trim() : String(new Date().getFullYear()),
+      academicYear: req.body.academicYear ? String(req.body.academicYear).trim() : String(new Date().getFullYear()),
+      department: req.body.department || targetMod?.department || "Mathematics & Sciences",
+      attendance: attendanceVal,
+      avgGrade: gradeVal,
       riskLevel: r.riskLevel,
       confidenceScore: r.confidenceScore,
-      moduleId: req.body.moduleId || "m1",
-      cat: Number(req.body.cat || 30),
-      exam: Number(req.body.exam || 45),
+      moduleId: modId,
+      cat: Number(req.body.cat ?? Math.round(gradeVal * 0.4)),
+      exam: Number(req.body.exam ?? Math.round(gradeVal * 0.6)),
       discipline: req.body.discipline || "Good",
-      level: req.body.level || "Senior 1",
-      regNo: req.body.regNo || `GSN-2026-${db.students.length + 1}`,
+      level: req.body.level || targetMod?.level || "Senior 1",
+      regNo: finalRegNo,
       campus: "Nyagatare",
+      district: String(req.body.district || "").trim() || "Nyagatare",
+      sector: String(req.body.sector || "").trim() || "",
+      cell: String(req.body.cell || "").trim() || "",
+      village: String(req.body.village || "").trim() || "",
       disciplineScore: 82,
       feesPaidPercent: 75,
       parentId: linkedParent?.id || req.body.parentId || null,
-      parentName: linkedParent?.name || req.body.parentName || null,
-      parentPhone: linkedParent?.phone || req.body.parentPhone || null,
+      fatherName: fatherName || null,
+      motherName: motherName || null,
+      fatherPhone: fatherPhoneClean || null,
+      motherPhone: motherPhoneClean || null,
+      fatherEmail: fatherEmailClean || null,
+      motherEmail: motherEmailClean || null,
+      parentPhones,
+      parentEmails,
+      parentName: linkedParent?.name || combinedParentName || null,
+      parentPhone: parentPhones.join(" / ") || linkedParent?.phone || null,
+      parentEmail: parentEmails.join(", ") || linkedParent?.email || null,
       missedDays: 0,
       aiDescription: r.analysis.description,
       aiRecommendations: r.analysis.recommendations,
@@ -1512,8 +2149,20 @@ export function createLocalFallbackRouter() {
       linkedParent.studentName = stu.name;
     }
     db.students.unshift(stu);
+    if (modId && !db.enrollments.some((e) => e.studentId === stu.id && e.moduleId === modId)) {
+      db.enrollments.push({ studentId: stu.id, moduleId: modId });
+    }
+    appendAuditLog(db, {
+      user: req.user?.name || "Staff",
+      role: req.user?.role || "TEACHER",
+      action: `Registered student ${stu.name} (${stu.regNo}) in ${targetMod?.code || modId}`,
+      category: "USER_MANAGEMENT",
+      severity: "info",
+      ipAddress: req.ip || "127.0.0.1",
+    });
     writeDb(db);
     emitChange(req, "student_change", { id: stu.id });
+    emitChange(req, "module_change", { id: modId });
     return res.status(201).json({ success: true, student: stu });
   });
   router.put("/students/:id", protect, async (req, res) => {
@@ -1526,12 +2175,29 @@ export function createLocalFallbackRouter() {
         message: "Access denied: Cannot modify marks or records for unassigned students.",
       });
     }
+    const prevRisk = s.riskLevel;
     Object.assign(s, req.body);
     const r = await calculateStudentRisk(s.attendance, s.avgGrade, { disciplineScore: s.disciplineScore, feesPaidPercent: s.feesPaidPercent });
     s.riskLevel = r.riskLevel;
     s.confidenceScore = r.confidenceScore;
     s.aiDescription = r.analysis.description;
     s.aiRecommendations = r.analysis.recommendations;
+
+    const cfg = { ...DEFAULT_SYSTEM_SETTINGS, ...(db.systemSettings || {}) };
+    if (
+      cfg.autoWarningSms !== false &&
+      (s.riskLevel === "High" || (s.riskLevel === "Medium" && prevRisk === "Low"))
+    ) {
+      await dispatchParentIssueAlerts(db, {
+        student: s,
+        subject: `Academic / Performance Alert (${s.riskLevel} Risk)`,
+        message: `Academic assessment update for ${s.name}: Current Attendance ${s.attendance}%, Average Marks ${s.avgGrade}%. ${r.analysis.description}`,
+        actorName: req.user?.name || "Class Teacher",
+        actorRole: req.user?.role || "TEACHER",
+        ipAddress: req.ip || "127.0.0.1",
+      });
+    }
+
     writeDb(db);
     emitChange(req, "student_change", { id: s.id });
     return res.status(200).json({ success: true, student: s });
@@ -1567,7 +2233,7 @@ export function createLocalFallbackRouter() {
     emitChange(req, "student_change", { id: s.id });
     return res.status(200).json({ success: true, message: "Early-warning indicators recalculated.", student: s });
   });
-  router.post("/students/:id/review-warning", protect, (req, res) => {
+  router.post("/students/:id/review-warning", protect, async (req, res) => {
     const db = readDb();
     const s = db.students.find((x) => x.id === req.params.id);
     if (!s) return res.status(404).json({ success: false, message: "Student not found." });
@@ -1579,25 +2245,37 @@ export function createLocalFallbackRouter() {
     s.warningReviewedBy = req.user?.name || "Class Teacher";
     s.warningReviewedAt = new Date().toISOString().slice(0, 10);
 
-    let parentNotified = false;
-    if (notifyParent && s.parentId) {
-      const parent = (db.parents || []).find((p) => p.id === s.parentId);
-      if (parent) {
-        parent.smsSentCount = Number(parent.smsSentCount || 0) + 1;
-        parent.lastContacted = new Date().toISOString().slice(0, 10);
-        if (parent.engagementStatus === "Pending Reply") parent.engagementStatus = "Contacted";
-        parentNotified = true;
-      }
+    let dispatched = { phones: [], emails: [], smsDispatched: false, emailDispatched: false };
+    if (notifyParent) {
+      dispatched = await dispatchParentIssueAlerts(db, {
+        student: s,
+        subject: `Early Warning Alert (${s.riskLevel} Risk)`,
+        message:
+          note ||
+          `G.S NYAGATARE notice for ${s.name}: Attendance is ${s.attendance}% and Average Marks are ${s.avgGrade}%. Please contact your child's teacher or school office for support.`,
+        actorName: req.user?.name || "Class Teacher",
+        actorRole: req.user?.role || "TEACHER",
+        ipAddress: req.ip || "127.0.0.1",
+      });
     }
+    const parentNotified = dispatched.smsDispatched || dispatched.emailDispatched;
+
+    const channels = [
+      dispatched.phones.length ? `SMS to ${dispatched.phones.join(", ")}` : null,
+      dispatched.emails.length ? `Email to ${dispatched.emails.join(", ")}` : null,
+    ].filter(Boolean);
 
     const inv = {
       id: `int-${Date.now()}`,
       studentId: s.id,
       studentName: s.name,
       teacherName: req.user?.name || "Class Teacher",
-      type: notifyParent ? "Teacher Warning Review & Parent SMS" : "Teacher Warning Review",
-      note: note || `Reviewed ${s.riskLevel} risk alert (${s.attendance}% att, ${s.avgGrade}% marks).${parentNotified ? " Parent notified via SMS." : ""}`,
-      status: notifyParent ? "Parent Notified" : "Reviewed",
+      type: notifyParent ? "Teacher Warning Review & Parent Alert" : "Teacher Warning Review",
+      note:
+        note ||
+        `Reviewed ${s.riskLevel} risk alert (${s.attendance}% att, ${s.avgGrade}% marks).${channels.length ? ` Notified via ${channels.join(" & ")}.` : ""
+        }`,
+      status: parentNotified ? "Parent Notified" : "Reviewed",
       date: new Date().toISOString().slice(0, 10),
     };
     db.interventions.unshift(inv);
@@ -1611,36 +2289,59 @@ export function createLocalFallbackRouter() {
     });
     writeDb(db);
     emitChange(req, "student_change", { id: s.id });
+    if (parentNotified) emitChange(req, "parent_change", { studentId: s.id });
     return res.status(200).json({
       success: true,
-      message: parentNotified
-        ? `Warning reviewed and SMS notification dispatched to ${s.parentName || "parent"}.`
+      message: channels.length
+        ? `Warning reviewed and sent ${channels.join(" and ")} for ${s.name}.`
         : `Warning marked as reviewed by ${s.warningReviewedBy}.`,
+      notifiedPhones: dispatched.phones,
+      notifiedEmails: dispatched.emails,
       student: s,
       intervention: inv,
     });
   });
-  router.post("/students/:id/intervene", protect, (req, res) => {
+  router.post("/students/:id/intervene", protect, async (req, res) => {
     const db = readDb();
     const s = db.students.find((x) => x.id === req.params.id);
     if (!s) return res.status(404).json({ success: false, message: "Student not found." });
     if (req.user?.role === "TEACHER" && !canTeacherAccessStudent(db, req.user, s.id)) {
       return res.status(403).json({ success: false, message: "Access denied: Unassigned student." });
     }
+    const issueType = req.body.type || "Academic Support & Guidance";
+    const issueNote = req.body.note || "Scheduled parent outreach and academic support.";
+    const dispatched =
+      req.body.notifyParent === false
+        ? { phones: [], emails: [], smsDispatched: false, emailDispatched: false }
+        : await dispatchParentIssueAlerts(db, {
+          student: s,
+          subject: issueType,
+          message: issueNote,
+          actorName: req.user?.name || "Class Teacher",
+          actorRole: req.user?.role || "TEACHER",
+          ipAddress: req.ip || "127.0.0.1",
+        });
+
     const inv = {
       id: `int-${Date.now()}`,
       studentId: s.id,
       studentName: s.name,
       teacherName: req.user?.name || "Class Teacher",
-      type: req.body.type || "Academic Support & Guidance",
-      note: req.body.note || "Scheduled parent outreach and academic support.",
-      status: req.body.status || "Logged",
+      type: issueType,
+      note: issueNote,
+      status: dispatched.smsDispatched || dispatched.emailDispatched ? "Parent Notified" : req.body.status || "Logged",
       date: req.body.date || new Date().toISOString().slice(0, 10),
     };
     db.interventions.unshift(inv);
     writeDb(db);
     emitChange(req, "student_change", { id: s.id });
-    return res.status(201).json({ success: true, intervention: inv });
+    if (dispatched.smsDispatched || dispatched.emailDispatched) emitChange(req, "parent_change", { studentId: s.id });
+    return res.status(201).json({
+      success: true,
+      notifiedPhones: dispatched.phones,
+      notifiedEmails: dispatched.emails,
+      intervention: inv,
+    });
   });
 
   // ANNOUNCEMENTS
@@ -1662,6 +2363,7 @@ export function createLocalFallbackRouter() {
     };
     db.announcements.unshift(ann);
     writeDb(db);
+    emitChange(req, "announcement_change", { id: ann.id });
     return res.status(201).json({ success: true, announcement: ann });
   });
   router.put("/announcements/:id", protect, (req, res) => {
@@ -1670,6 +2372,7 @@ export function createLocalFallbackRouter() {
     if (!ann) return res.status(404).json({ success: false, message: "Announcement not found." });
     Object.assign(ann, req.body);
     writeDb(db);
+    emitChange(req, "announcement_change", { id: ann.id });
     return res.status(200).json({ success: true, announcement: ann });
   });
   router.patch("/announcements/:id/approve", protect, authorize("CAMPUS_ADMIN", "SUPER_ADMIN"), (req, res) => {
@@ -1679,27 +2382,37 @@ export function createLocalFallbackRouter() {
     ann.status = "approved";
     ann.approvedBy = req.user?.name || "School Administrator (Head Teacher)";
     writeDb(db);
+    emitChange(req, "announcement_change", { id: ann.id });
     return res.status(200).json({ success: true, message: "Announcement approved.", announcement: ann });
   });
   router.delete("/announcements/:id", protect, (req, res) => {
     const db = readDb();
     db.announcements = db.announcements.filter((a) => a.id !== req.params.id);
     writeDb(db);
+    emitChange(req, "announcement_change");
     return res.status(200).json({ success: true, message: "Deleted." });
   });
 
   // ATTENDANCE (supports Present, Absent, Late, Excused + history + authorized updates)
   router.get("/attendance/sessions", protect, (req, res) => {
+    const modId = req.query.moduleId || "all";
+    const cacheKey = `sess:${req.user?.id || "anon"}:${req.user?.role || "GUEST"}:${modId}`;
+    const cached = attendanceListCache.get(cacheKey);
+    if (cached && Date.now() - cached.ts < TEACHER_CACHE_TTL_MS) {
+      return res.status(200).json({ ...cached.payload, cached: true });
+    }
+
     const db = readDb();
-    const modId = req.query.moduleId;
-    if (modId && req.user?.role === "TEACHER" && !canTeacherAccessModule(db, req.user, modId)) {
+    if (req.query.moduleId && req.user?.role === "TEACHER" && !canTeacherAccessModule(db, req.user, req.query.moduleId)) {
       return res.status(403).json({ success: false, message: "Access denied: Unassigned class/subject." });
     }
     const assignedIds = getAssignedModuleIds(db, req.user);
-    const sessions = modId
-      ? db.sessions.filter((s) => s.moduleId === modId)
+    const sessions = req.query.moduleId
+      ? db.sessions.filter((s) => s.moduleId === req.query.moduleId)
       : db.sessions.filter((s) => assignedIds.includes(s.moduleId));
-    return res.status(200).json({ success: true, sessions });
+    const payload = { success: true, cached: false, sessions };
+    attendanceListCache.set(cacheKey, { ts: Date.now(), payload });
+    return res.status(200).json(payload);
   });
   router.post("/attendance/sessions", protect, (req, res) => {
     const db = readDb();
@@ -1709,15 +2422,22 @@ export function createLocalFallbackRouter() {
     const session = { id: `sess-${Date.now()}`, ...req.body, createdBy: req.user?.name || "Teacher" };
     db.sessions.push(session);
     writeDb(db);
+    emitChange(req, "attendance_change", { moduleId: req.body?.moduleId, sessionId: session.id });
     return res.status(201).json({ success: true, session });
   });
   router.get("/attendance/register", protect, (req, res) => {
+    const modId = req.query.moduleId || "all";
+    const cacheKey = `reg:${req.user?.id || "anon"}:${req.user?.role || "GUEST"}:${modId}`;
+    const cached = attendanceListCache.get(cacheKey);
+    if (cached && Date.now() - cached.ts < TEACHER_CACHE_TTL_MS) {
+      return res.status(200).json({ ...cached.payload, cached: true });
+    }
+
     const db = readDb();
-    const modId = req.query.moduleId;
-    if (modId && req.user?.role === "TEACHER" && !canTeacherAccessModule(db, req.user, modId)) {
+    if (req.query.moduleId && req.user?.role === "TEACHER" && !canTeacherAccessModule(db, req.user, req.query.moduleId)) {
       return res.status(403).json({ success: false, message: "Access denied: Unassigned class/subject." });
     }
-    const records = (db.attendanceRecords || []).filter((r) => !modId || r.moduleId === modId);
+    const records = (db.attendanceRecords || []).filter((r) => !req.query.moduleId || r.moduleId === req.query.moduleId);
     const registerMap = {};
     records.forEach((rec) => {
       const map = rec.attendanceMap || {};
@@ -1726,7 +2446,9 @@ export function createLocalFallbackRouter() {
         registerMap[studentId][rec.sessionId] = status;
       });
     });
-    return res.status(200).json({ success: true, register: registerMap, history: records });
+    const payload = { success: true, cached: false, register: registerMap, history: records };
+    attendanceListCache.set(cacheKey, { ts: Date.now(), payload });
+    return res.status(200).json(payload);
   });
   const saveOrUpdateAttendance = async (req, res) => {
     const db = readDb();
@@ -1759,6 +2481,7 @@ export function createLocalFallbackRouter() {
 
     // Recompute student attendance % and repeated absences across saved registers
     const modSessions = db.sessions.filter((s) => s.moduleId === moduleId).map((s) => s.id);
+    let alertsTriggered = 0;
     for (const stu of db.students) {
       if (stu.moduleId !== moduleId && !db.enrollments.some((e) => e.studentId === stu.id && e.moduleId === moduleId)) {
         continue;
@@ -1788,6 +2511,27 @@ export function createLocalFallbackRouter() {
         stu.riskLevel = risk.riskLevel;
         stu.confidenceScore = risk.confidenceScore;
         stu.aiDescription = risk.analysis.description;
+
+        const cfg = { ...DEFAULT_SYSTEM_SETTINGS, ...(db.systemSettings || {}) };
+        if (
+          cfg.autoWarningSms !== false &&
+          (attendanceMap[stu.id] === "absent" || stu.attendance < Number(cfg.attendanceLimit || 80))
+        ) {
+          const modObj = db.modules.find((m) => m.id === moduleId);
+          const disp = await dispatchParentIssueAlerts(db, {
+            student: stu,
+            subject:
+              attendanceMap[stu.id] === "absent"
+                ? `Absence Notification (${modObj?.code || moduleId})`
+                : `Attendance Alert (${stu.attendance}%)`,
+            message: `G.S NYAGATARE attendance notice: ${stu.name} was marked "${attendanceMap[stu.id]}" in ${modObj?.name || moduleId
+              }. Current attendance rate is ${stu.attendance}% (${stu.missedDays} total absences).`,
+            actorName: req.user?.name || "Class Teacher",
+            actorRole: req.user?.role || "TEACHER",
+            ipAddress: req.ip || "127.0.0.1",
+          });
+          if (disp.smsDispatched || disp.emailDispatched) alertsTriggered += 1;
+        }
       }
     }
 
@@ -1800,17 +2544,57 @@ export function createLocalFallbackRouter() {
       ipAddress: req.ip || "127.0.0.1",
     });
     writeDb(db);
+    emitChange(req, "attendance_change", { moduleId, sessionId });
     emitChange(req, "student_change");
+    if (alertsTriggered > 0) emitChange(req, "parent_change");
     return res.status(200).json({
       success: true,
-      message: isUpdate ? "Attendance record updated." : "Daily attendance register saved.",
+      alertsTriggered,
+      message: `${isUpdate ? "Attendance record updated." : "Daily attendance register saved."}${
+        alertsTriggered > 0 ? ` Sent ${alertsTriggered} parent SMS/Email alert(s).` : ""
+      }`,
       record: entry,
     });
   };
   router.post("/attendance/register", protect, saveOrUpdateAttendance);
   router.put("/attendance/register", protect, saveOrUpdateAttendance);
 
-  // PUBLIC CONTACT MESSAGE INQUIRY
+  // PUBLIC CONTACT INFO & VISITOR INQUIRY + HEAD TEACHER INBOX / SETTINGS
+  router.get("/contact/info", (_req, res) => {
+    const db = readDb();
+    return res.status(200).json({
+      success: true,
+      contactInfo: { ...DEFAULT_CONTACT_INFO, ...(db.contactInfo || {}) },
+    });
+  });
+
+  router.put("/contact/info", protect, authorize("CAMPUS_ADMIN", "SUPER_ADMIN"), (req, res) => {
+    const { address, phone, email, website, officeHours } = req.body || {};
+    const db = readDb();
+    db.contactInfo = {
+      address: String(address ?? db.contactInfo?.address ?? DEFAULT_CONTACT_INFO.address).trim(),
+      phone: String(phone ?? db.contactInfo?.phone ?? DEFAULT_CONTACT_INFO.phone).trim(),
+      email: String(email ?? db.contactInfo?.email ?? DEFAULT_CONTACT_INFO.email).trim(),
+      website: String(website ?? db.contactInfo?.website ?? DEFAULT_CONTACT_INFO.website).trim(),
+      officeHours: String(officeHours ?? db.contactInfo?.officeHours ?? DEFAULT_CONTACT_INFO.officeHours).trim(),
+    };
+    appendAuditLog(db, {
+      user: req.user?.name || "Head Teacher",
+      role: req.user?.role || "CAMPUS_ADMIN",
+      action: "Updated public school contact information",
+      category: "SETTINGS",
+      severity: "info",
+      ipAddress: req.ip || "127.0.0.1",
+    });
+    writeDb(db);
+    emitChange(req, "contact_info_change", db.contactInfo);
+    return res.status(200).json({
+      success: true,
+      message: "School contact information updated successfully.",
+      contactInfo: db.contactInfo,
+    });
+  });
+
   router.post("/contact", (req, res) => {
     const { fullName, phone, email, subject, message } = req.body || {};
     if (!fullName || !message) {
@@ -1825,6 +2609,10 @@ export function createLocalFallbackRouter() {
       email: String(email || "").trim(),
       subject: String(subject || "General Inquiry").trim(),
       message: String(message).trim(),
+      status: "Unread",
+      replyNote: "",
+      repliedBy: null,
+      repliedAt: null,
       createdAt: new Date().toISOString(),
     };
     db.contactMessages.unshift(entry);
@@ -1837,11 +2625,65 @@ export function createLocalFallbackRouter() {
       ipAddress: req.ip || "127.0.0.1",
     });
     writeDb(db);
+    emitChange(req, "contact_message_change", entry);
     return res.status(201).json({
       success: true,
       message: "Message received! G.S NYAGATARE administration will respond shortly.",
       contact: entry,
     });
+  });
+
+  router.get("/contact/messages", protect, authorize("CAMPUS_ADMIN", "SUPER_ADMIN"), (_req, res) => {
+    const db = readDb();
+    const list = Array.isArray(db.contactMessages) ? db.contactMessages : [];
+    const unreadCount = list.filter((m) => (m.status || "Unread") === "Unread").length;
+    return res.status(200).json({
+      success: true,
+      count: list.length,
+      unreadCount,
+      messages: list,
+    });
+  });
+
+  router.patch("/contact/messages/:id", protect, authorize("CAMPUS_ADMIN", "SUPER_ADMIN"), (req, res) => {
+    const db = readDb();
+    const msg = (db.contactMessages || []).find((m) => m.id === req.params.id);
+    if (!msg) {
+      return res.status(404).json({ success: false, message: "Contact message not found." });
+    }
+    const { status, replyNote } = req.body || {};
+    if (status) msg.status = status;
+    if (replyNote !== undefined) {
+      msg.replyNote = String(replyNote).trim();
+      if (msg.replyNote) {
+        msg.status = status || "Replied";
+        msg.repliedBy = req.user?.name || "Head Teacher";
+        msg.repliedAt = new Date().toISOString();
+      }
+    }
+    appendAuditLog(db, {
+      user: req.user?.name || "Head Teacher",
+      role: req.user?.role || "CAMPUS_ADMIN",
+      action: `Updated contact message from ${msg.fullName} (${msg.status})`,
+      category: "NOTIFICATIONS",
+      severity: "info",
+      ipAddress: req.ip || "127.0.0.1",
+    });
+    writeDb(db);
+    emitChange(req, "contact_message_change", msg);
+    return res.status(200).json({ success: true, message: "Message updated.", contact: msg });
+  });
+
+  router.delete("/contact/messages/:id", protect, authorize("CAMPUS_ADMIN", "SUPER_ADMIN"), (req, res) => {
+    const db = readDb();
+    const exists = (db.contactMessages || []).some((m) => m.id === req.params.id);
+    if (!exists) {
+      return res.status(404).json({ success: false, message: "Contact message not found." });
+    }
+    db.contactMessages = db.contactMessages.filter((m) => m.id !== req.params.id);
+    writeDb(db);
+    emitChange(req, "contact_message_change");
+    return res.status(200).json({ success: true, message: "Message deleted." });
   });
 
   return router;

@@ -1,4 +1,5 @@
 import { useState, useEffect } from "react";
+import { useSearchParams } from "react-router-dom";
 import {
   Award,
   BookOpen,
@@ -19,6 +20,7 @@ import { studentAPI } from "@/lib/api";
 import { toast } from "sonner";
 
 export default function MarksManagement() {
+  const [searchParams] = useSearchParams();
   const { modules, fetchModules } = useModuleStore();
 
   useEffect(() => {
@@ -31,12 +33,14 @@ export default function MarksManagement() {
   const [saving, setSaving] = useState(false);
   const [searchTerm, setSearchTerm] = useState("");
 
-  // Select first module automatically on load
+  // Select module from URL query or first module automatically on load
   useEffect(() => {
+    const requestedMod = searchParams.get("moduleId");
     if (modules.length > 0 && !selectedModule) {
-      setSelectedModule(modules[0].id);
+      const matched = requestedMod && modules.some((m) => m.id === requestedMod);
+      setSelectedModule(matched ? requestedMod : modules[0].id);
     }
-  }, [modules, selectedModule]);
+  }, [modules, selectedModule, searchParams]);
 
   // Fetch student roster enrolled in the selected module
   const fetchStudentsForModule = async (modId) => {

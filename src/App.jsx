@@ -37,17 +37,20 @@ import AdminModules from "@/pages/admin/Modules";
 import AdminAttendance from "@/pages/admin/Attendance";
 import AdminAnalysis from "@/pages/admin/Analysis";
 import AdminAnnouncements from "@/pages/admin/Announcements";
+import AdminContactMessages from "@/pages/admin/ContactMessages";
 import AdminReports from "@/pages/admin/Reports";
 
 // Teacher Pages
 import TeacherDashboard from "@/pages/teacher/Dashboard";
 import TeacherModules from "@/pages/teacher/Modules";
 import TeacherStudents from "@/pages/teacher/Students";
+import TeacherStudentRegister from "@/pages/teacher/StudentRegister";
 import TeacherAttendance from "@/pages/teacher/Attendance";
 import TeacherAnalysis from "@/pages/teacher/Analysis";
 import TeacherMarksManagement from "@/pages/teacher/MarksManagement";
 import TeacherParents from "@/pages/teacher/Parents";
 import TeacherReports from "@/pages/teacher/Reports";
+import TeacherAnnouncements from "@/pages/teacher/Announcements";
 
 // Shared Pages
 import Profile from "@/pages/shared/Profile";
@@ -129,6 +132,7 @@ export default function App() {
           <Route path="attendance" element={<AdminAttendance />} />
           <Route path="analysis" element={<AdminAnalysis />} />
           <Route path="announcements" element={<AdminAnnouncements />} />
+          <Route path="contact" element={<AdminContactMessages />} />
           <Route path="reports" element={<AdminReports />} />
           <Route path="profile" element={<Profile />} />
         </Route>
@@ -146,6 +150,7 @@ export default function App() {
           <Route path="dashboard" element={<TeacherDashboard />} />
           <Route path="modules" element={<TeacherModules />} />
           <Route path="modules/:id" element={<SharedModuleDetail />} />
+          <Route path="student-register" element={<TeacherStudentRegister />} />
           <Route path="students" element={<TeacherStudents />} />
           <Route path="students/:id" element={<SharedStudentDetail />} />
           <Route path="attendance" element={<TeacherAttendance />} />
@@ -153,6 +158,7 @@ export default function App() {
           <Route path="analysis" element={<TeacherAnalysis />} />
           <Route path="parents" element={<TeacherParents />} />
           <Route path="reports" element={<TeacherReports />} />
+          <Route path="announcements" element={<TeacherAnnouncements />} />
           <Route path="profile" element={<Profile />} />
         </Route>
 

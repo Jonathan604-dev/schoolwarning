@@ -5,6 +5,7 @@ import {
   GraduationCap,
   HeartHandshake,
   LayoutDashboard,
+  Mail,
   Megaphone,
   ShieldAlert,
   Sliders,
@@ -22,6 +23,7 @@ const navItems = [
   { to: "/admin/attendance", label: "Attendance Monitor", icon: CalendarCheck },
   { to: "/admin/analysis", label: "Early Warnings & Follow-Ups", icon: ShieldAlert },
   { to: "/admin/announcements", label: "Announcements", icon: Megaphone },
+  { to: "/admin/contact", label: "Contact Inbox & Info", icon: Mail },
   { to: "/admin/reports", label: "School Reports", icon: FileText },
   { to: "/admin/campus", label: "Thresholds & School Setup", icon: Sliders },
 ];

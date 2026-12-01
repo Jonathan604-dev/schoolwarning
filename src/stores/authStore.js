@@ -24,7 +24,16 @@ export const useAuthStore = create(
           return { ok: false, error: error.message || "Authentication service unavailable." };
         }
       },
-      logout: () => set({ user: null, token: null }),
+      logout: () => {
+        try {
+          Object.keys(sessionStorage)
+            .filter((k) => k.startsWith("GSN_"))
+            .forEach((k) => sessionStorage.removeItem(k));
+        } catch {
+          // ignore
+        }
+        set({ user: null, token: null });
+      },
       changePassword: async (currentPassword, newPassword) => {
         try {
           const res = await authAPI.changePassword(currentPassword, newPassword);

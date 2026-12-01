@@ -23,6 +23,7 @@ import attendanceRoutes from "./routes/attendanceRoutes.js";
 import settingsRoutes from "./routes/settingsRoutes.js";
 import logsRoutes from "./routes/logsRoutes.js";
 import parentRoutes from "./routes/parentRoutes.js";
+import contactRoutes from "./routes/contactRoutes.js";
 
 // Load environment variables
 dotenv.config();
@@ -109,6 +110,7 @@ app.use("/api/attendance", attendanceRoutes);
 app.use("/api/settings", settingsRoutes);
 app.use("/api/logs", logsRoutes);
 app.use("/api/parents", parentRoutes);
+app.use("/api/contact", contactRoutes);
 
 // Base Health Check Route
 app.get("/", (req, res) => {

@@ -116,9 +116,11 @@ export default function Students() {
 
     setIsSubmitting(true);
     try {
-      // Auto-generate a reg number if not provided
-      const regNo = formData.regNo.trim() || `REG/${new Date().getFullYear()}/${String(Date.now()).slice(-4)}`;
-      const studentId = `stud-${Date.now()}`;
+      // Auto-generate a G.S NYAGATARE registration number if not provided
+      const regNo =
+        formData.regNo.trim() ||
+        `GSN-${new Date().getFullYear()}-${String(students.length + 1).padStart(3, "0")}`;
+      const studentId = `stu-${Date.now()}`;
 
       const data = await studentAPI.create({
         id: studentId,
@@ -129,12 +131,22 @@ export default function Students() {
         avgGrade: parseFloat(formData.avgGrade),
         level: formData.level,
         regNo,
+        parentId: formData.parentId || null,
       });
 
       if (data.success) {
-        toast.success(`${formData.name} registered successfully with Reg No: ${regNo}`);
+        toast.success(`${formData.name} registered successfully (Reg No: ${data.student?.regNo || regNo}, ID: ${data.student?.id || studentId})`);
         setIsModalOpen(false);
-        setFormData({ name: "", email: "", department: "Computer Science", attendance: 0, avgGrade: 0, level: "Year 1", regNo: "" });
+        setFormData({
+          name: "",
+          email: "",
+          department: departments[0]?.name || "Mathematics & Sciences",
+          attendance: 90,
+          avgGrade: 75,
+          level: "Senior 1",
+          regNo: "",
+          parentId: "",
+        });
         fetchStudents();
       }
     } catch (err) {
@@ -264,7 +276,7 @@ export default function Students() {
           <Search className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
           <input
             type="text"
-            placeholder="Search students by name or email..."
+            placeholder="Search students by name, reg no, ID, or email..."
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             className="w-full rounded-md border border-border bg-background py-2 pl-9 pr-4 text-xs text-foreground placeholder:text-muted-foreground focus:border-primary focus:ring-1 focus:ring-primary focus:outline-none"
@@ -319,7 +331,12 @@ export default function Students() {
               ) : (
                 students.map((s) => (
                   <tr key={s.id} className="hover:bg-accent/20 transition-colors">
-                    <td className="px-5 py-3.5 font-medium text-foreground">{s.name}</td>
+                    <td className="px-5 py-3.5">
+                      <div className="font-medium text-foreground">{s.name}</div>
+                      <div className="text-[11px] text-muted-foreground font-mono">
+                        {s.regNo || "GSN-PENDING"} &bull; ID: {s.id}
+                      </div>
+                    </td>
                     <td className="px-5 py-3.5 text-foreground">{s.department}</td>
                     <td className="px-5 py-3.5 text-center text-foreground font-semibold">{s.attendance}%</td>
                     <td className="px-5 py-3.5 text-center text-foreground font-bold">{s.avgGrade}%</td>
@@ -449,10 +466,15 @@ export default function Students() {
                     onChange={handleInputChange}
                     className="w-full rounded-md border border-border bg-background px-3 py-2 text-xs text-foreground focus:border-primary focus:outline-none"
                   >
-                    <option value="Year 1">Year 1 (Freshman)</option>
-                    <option value="Year 2">Year 2 (Sophomore)</option>
-                    <option value="Year 3">Year 3 (Junior)</option>
-                    <option value="Year 4">Year 4 (Senior)</option>
+                    <option value="Senior 1">Senior 1 (S1)</option>
+                    <option value="Senior 2">Senior 2 (S2)</option>
+                    <option value="Senior 3">Senior 3 (S3)</option>
+                    <option value="Senior 4">Senior 4 (S4)</option>
+                    <option value="Senior 5">Senior 5 (S5)</option>
+                    <option value="Senior 6">Senior 6 (S6)</option>
+                    <option value="Primary 4">Primary 4 (P4)</option>
+                    <option value="Primary 5">Primary 5 (P5)</option>
+                    <option value="Primary 6">Primary 6 (P6)</option>
                   </select>
                 </div>
               </div>

@@ -298,5 +298,123 @@ router.get("/superadmin-dashboard", protect, async (req, res, next) => {
   }
 });
 
+/**
+ * @desc    Real-time Teacher Portal Dashboard Data (strictly DB-driven, zero mocks)
+ * @route   GET /api/analytics/teacher-dashboard
+ * @access  Private (Teacher, Campus Admin, Super Admin)
+ */
+router.get("/teacher-dashboard", protect, async (req, res, next) => {
+  try {
+    const period = req.query.period === "term" ? "term" : "month";
+    const isTeacher = req.user.role === "TEACHER";
+
+    const modRes = isTeacher
+      ? await query("SELECT id, code, name, level FROM modules WHERE created_by = $1 ORDER BY code ASC", [req.user.id])
+      : await query("SELECT id, code, name, level FROM modules ORDER BY code ASC");
+    const teacherModules = modRes.rows;
+    const modIds = teacherModules.map((m) => m.id);
+
+    const stuRes = isTeacher
+      ? await query(
+          `SELECT DISTINCT s.*, m.code AS course_code
+           FROM students s
+           LEFT JOIN student_enrollments se ON s.id = se.student_id
+           LEFT JOIN modules m ON COALESCE(se.module_id, s.module_id) = m.id
+           WHERE s.module_id = ANY($1::text[]) OR se.module_id = ANY($1::text[])`,
+          [modIds.length ? modIds : ["__none__"]]
+        )
+      : await query(
+          `SELECT s.*, m.code AS course_code FROM students s LEFT JOIN modules m ON s.module_id = m.id`
+        );
+    const students = stuRes.rows;
+    const totalStudentsCount = students.length;
+    const avgAttendance = totalStudentsCount
+      ? Number(
+          (students.reduce((a, s) => a + parseFloat(s.attendance || 0), 0) / totalStudentsCount).toFixed(1)
+        )
+      : 0;
+
+    const attendanceLimit = 80;
+    const gpaWarningLimit = 60;
+
+    const flagged = students
+      .filter(
+        (s) =>
+          s.risk_level === "High" ||
+          s.risk_level === "Medium" ||
+          parseFloat(s.attendance || 0) < attendanceLimit ||
+          parseFloat(s.avg_grade || 0) < gpaWarningLimit
+      )
+      .map((s) => ({
+        id: s.id,
+        name: s.name,
+        regNo: s.reg_no,
+        level: s.level || "Senior 1",
+        courseCode: s.course_code || "",
+        riskLevel: s.risk_level || "Medium",
+        attendance: parseFloat(s.attendance || 0),
+        avgGrade: parseFloat(s.avg_grade || 0),
+        reason:
+          parseFloat(s.attendance || 0) < attendanceLimit
+            ? `Attendance ${parseFloat(s.attendance || 0)}%`
+            : `Low performance (${parseFloat(s.avg_grade || 0)}%)`,
+        warningReviewed: false,
+      }));
+
+    const studentPerformance = students.map((s) => {
+      const avg = parseFloat(s.avg_grade || 0);
+      let status = "Needs Support";
+      if (avg >= 75 && s.risk_level === "Low") status = "Good";
+      else if (avg >= gpaWarningLimit && s.risk_level !== "High") status = "On Track";
+      return {
+        id: s.id,
+        name: s.name,
+        regNo: s.reg_no,
+        level: s.level || "Senior 1",
+        courseCode: s.course_code || "",
+        attendance: parseFloat(s.attendance || 0),
+        avgGrade: avg,
+        riskLevel: s.risk_level || "Low",
+        status,
+      };
+    });
+
+    const annRes = await query("SELECT id, title, message, sender, created_at FROM announcements ORDER BY created_at DESC LIMIT 5");
+    const recentAnnouncements = annRes.rows.map((a) => ({
+      id: a.id,
+      title: a.title,
+      message: a.message || "",
+      sender: a.sender || "Administration",
+      date: a.created_at ? new Date(a.created_at).toISOString().slice(0, 10) : "",
+      createdAt: a.created_at,
+    }));
+
+    res.status(200).json({
+      success: true,
+      cached: false,
+      generatedAt: new Date().toISOString(),
+      period,
+      summary: {
+        myClassesCount: teacherModules.length,
+        totalStudentsCount,
+        todayAttendance: avgAttendance,
+        avgAttendance,
+        recordedTodaySessions: 0,
+        totalRecordedSessions: 0,
+        atRiskCount: flagged.length,
+        attendanceLimit,
+        gpaWarningLimit,
+      },
+      chartClasses: teacherModules.slice(0, 3),
+      attendanceSeries: [],
+      earlyWarnings: flagged,
+      studentPerformance,
+      recentAnnouncements,
+    });
+  } catch (error) {
+    next(error);
+  }
+});
+
 export default router;
 

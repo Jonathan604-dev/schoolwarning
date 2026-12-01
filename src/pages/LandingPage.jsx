@@ -200,6 +200,36 @@ export default function LandingPage() {
     message: "",
   });
   const [sendingMessage, setSendingMessage] = useState(false);
+  const [schoolContact, setSchoolContact] = useState({
+    address:
+      "G.S NYAGATARE, Nyagatare II Village, Nyagatare Cell, Nyagatare Sector, Nyagatare District, Eastern Province, Rwanda",
+    phone: "+250 788 100 100",
+    email: "info@gsnyagatare.rw",
+    website: "https://gsnyagatare.rw",
+    officeHours: "School Office Hours: Mon – Fri • 07:30 – 17:00 CAT",
+  });
+
+  const loadContactInfo = useCallback(() => {
+    contactAPI
+      .getInfo()
+      .then((res) => {
+        if (res?.success && res.contactInfo) {
+          setSchoolContact((prev) => ({ ...prev, ...res.contactInfo }));
+        }
+      })
+      .catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    loadContactInfo();
+    const onDbChange = (e) => {
+      if (e?.detail?.type === "contact_info_change") {
+        loadContactInfo();
+      }
+    };
+    window.addEventListener("GSN_db_change", onDbChange);
+    return () => window.removeEventListener("GSN_db_change", onDbChange);
+  }, [loadContactInfo]);
 
   useEffect(() => {
     window.scrollTo({ top: 0, behavior: "smooth" });
@@ -499,10 +529,10 @@ export default function LandingPage() {
 
                   <div className="grid sm:grid-cols-2 gap-3 pt-1">
                     {[
-                      { icon: MapPin, label: "Location & Status", value: "Public School • Nyagatare II Village, Nyagatare Cell, Nyagatare Sector, Nyagatare District" },
+                      { icon: MapPin, label: "Location & Status", value: `Public School • ${schoolContact.address}` },
                       { icon: BookOpen, label: "Education Levels", value: "Primary (1952) • O’Level (2009) • A’Level (2012)" },
-                      { icon: Phone, label: "School Office & SMS", value: "+250 788 100 100 • Sender ID: GS-NYAGATARE" },
-                      { icon: Mail, label: "Official Email", value: "info@gsnyagatare.rw" },
+                      { icon: Phone, label: "School Office & SMS", value: `${schoolContact.phone} • Sender ID: GS-NYAGATARE` },
+                      { icon: Mail, label: "Official Email", value: schoolContact.email },
                     ].map((fact) => {
                       const Icon = fact.icon;
                       return (
@@ -742,35 +772,35 @@ export default function LandingPage() {
                       <div className="flex items-start gap-3">
                         <MapPin className="h-4 w-4 shrink-0 mt-1 opacity-95" />
                         <span className="leading-relaxed">
-                          G.S NYAGATARE, Nyagatare II Village, Nyagatare Cell, Nyagatare Sector, Nyagatare District, Eastern Province, Rwanda
+                          {schoolContact.address}
                         </span>
                       </div>
 
                       <div className="flex items-center gap-3">
                         <Phone className="h-4 w-4 shrink-0 opacity-95" />
-                        <a href="tel:+250788100100" className="hover:underline">
-                          +250 788 100 100
+                        <a href={`tel:${schoolContact.phone.replace(/\s+/g, "")}`} className="hover:underline">
+                          {schoolContact.phone}
                         </a>
                       </div>
 
                       <div className="flex items-center gap-3">
                         <Mail className="h-4 w-4 shrink-0 opacity-95" />
-                        <a href="mailto:info@gsnyagatare.rw" className="hover:underline">
-                          info@gsnyagatare.rw
+                        <a href={`mailto:${schoolContact.email}`} className="hover:underline">
+                          {schoolContact.email}
                         </a>
                       </div>
 
                       <div className="flex items-center gap-3">
                         <Globe className="h-4 w-4 shrink-0 opacity-95" />
-                        <a href="https://gsnyagatare.rw" target="_blank" rel="noreferrer" className="hover:underline">
-                          https://gsnyagatare.rw
+                        <a href={schoolContact.website} target="_blank" rel="noreferrer" className="hover:underline">
+                          {schoolContact.website}
                         </a>
                       </div>
                     </div>
                   </div>
 
                   <div className="pt-4 border-t border-white/20 text-[11px] opacity-90">
-                    School Office Hours: Mon – Fri • 07:30 – 17:00 CAT
+                    {schoolContact.officeHours}
                   </div>
                 </div>
               </div>
@@ -808,7 +838,7 @@ export default function LandingPage() {
               {/* Official Digital Channels */}
               <div className="flex flex-wrap items-center gap-2.5 pt-1">
                 <a
-                  href="https://gsnyagatare.rw"
+                  href={schoolContact.website}
                   target="_blank"
                   rel="noreferrer"
                   className="inline-flex items-center gap-1.5 rounded-full bg-white/10 hover:bg-secondary hover:text-secondary-foreground px-3.5 py-1.5 text-xs font-semibold transition-colors"
@@ -868,19 +898,19 @@ export default function LandingPage() {
                 <div className="flex items-start gap-2.5">
                   <MapPin className="h-4 w-4 shrink-0 mt-0.5 text-emerald-200" />
                   <span className="leading-relaxed">
-                    Rwanda, Eastern Province, Nyagatare District, Nyagatare Sector, Nyagatare Cell, Nyagatare II Village
+                    {schoolContact.address}
                   </span>
                 </div>
                 <div className="flex items-center gap-2.5">
                   <Phone className="h-4 w-4 shrink-0 text-emerald-200" />
-                  <a href="tel:+250788100100" className="hover:text-emerald-200 hover:underline transition-colors">
-                    +250 788 100 100
+                  <a href={`tel:${schoolContact.phone.replace(/\s+/g, "")}`} className="hover:text-emerald-200 hover:underline transition-colors">
+                    {schoolContact.phone}
                   </a>
                 </div>
                 <div className="flex items-center gap-2.5">
                   <Mail className="h-4 w-4 shrink-0 text-emerald-200" />
-                  <a href="mailto:info@gsnyagatare.rw" className="hover:text-emerald-200 hover:underline transition-colors">
-                    info@gsnyagatare.rw
+                  <a href={`mailto:${schoolContact.email}`} className="hover:text-emerald-200 hover:underline transition-colors">
+                    {schoolContact.email}
                   </a>
                 </div>
               </div>

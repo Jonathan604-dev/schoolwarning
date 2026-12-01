@@ -721,8 +721,9 @@ export const triggerIntervention = async (req, res, next) => {
  */
 export const verifyEnrollment = async (req, res, next) => {
   try {
-    const { regNo } = req.body;
-    if (!regNo) {
+    const { regNo, studentId } = req.body || {};
+    const lookup = String(regNo || studentId || "").trim();
+    if (!lookup) {
       return res.status(400).json({
         success: false,
         message: "Registration Number or Student ID is required."
@@ -732,7 +733,7 @@ export const verifyEnrollment = async (req, res, next) => {
     // Match by reg_no or id
     const studentResult = await query(
       "SELECT * FROM students WHERE LOWER(reg_no) = LOWER($1) OR LOWER(id) = LOWER($1)",
-      [regNo.trim()]
+      [lookup]
     );
     const s = studentResult.rows[0];
 
@@ -743,11 +744,23 @@ export const verifyEnrollment = async (req, res, next) => {
       });
     }
 
-    // Query modules of the same level
-    const modulesResult = await query(
+    // Backfill reg_no if missing so every student has a Registration Number
+    let effectiveRegNo = s.reg_no;
+    if (!effectiveRegNo) {
+      effectiveRegNo = `GSN-${new Date().getFullYear()}-${String(s.id).replace(/[^a-zA-Z0-9]/g, "").slice(-4).toUpperCase()}`;
+      await query("UPDATE students SET reg_no = $1 WHERE id = $2", [effectiveRegNo, s.id]);
+    }
+
+    // Query modules (prefer same level, or all active modules if level matches none)
+    let modulesResult = await query(
       "SELECT m.*, u.name AS teacher_name FROM modules m LEFT JOIN users u ON m.created_by = u.id WHERE LOWER(m.level) = LOWER($1)",
       [s.level]
     );
+    if (modulesResult.rows.length === 0) {
+      modulesResult = await query(
+        "SELECT m.*, u.name AS teacher_name FROM modules m LEFT JOIN users u ON m.created_by = u.id ORDER BY m.code ASC"
+      );
+    }
 
     // Query current enrolled module IDs for this student
     const currentEnrolledResult = await query(
@@ -755,6 +768,24 @@ export const verifyEnrollment = async (req, res, next) => {
       [s.id]
     );
     const enrolledModuleIds = currentEnrolledResult.rows.map((r) => r.module_id);
+    if (s.module_id && !enrolledModuleIds.includes(s.module_id)) {
+      enrolledModuleIds.push(s.module_id);
+    }
+
+    const mappedModules = modulesResult.rows.map((m) => ({
+      id: m.id,
+      code: m.code,
+      name: m.name,
+      department: m.department,
+      level: m.level,
+      teacherName: m.teacher_name || "Class Teacher"
+    }));
+    const enrolledModules = mappedModules.filter((m) => enrolledModuleIds.includes(m.id));
+
+    const interventionsRes = await query(
+      "SELECT id, type, note, status, date FROM interventions WHERE student_id = $1 ORDER BY created_at DESC LIMIT 6",
+      [s.id]
+    );
 
     res.status(200).json({
       success: true,
@@ -764,17 +795,29 @@ export const verifyEnrollment = async (req, res, next) => {
         email: s.email,
         department: s.department,
         level: s.level,
-        regNo: s.reg_no
+        regNo: effectiveRegNo,
+        campus: "Nyagatare",
+        attendance: isNaN(parseFloat(s.attendance)) ? 0 : parseFloat(s.attendance),
+        avgGrade: isNaN(parseFloat(s.avg_grade)) ? 0 : parseFloat(s.avg_grade),
+        cat: isNaN(parseFloat(s.cat_mark)) ? 0 : parseFloat(s.cat_mark),
+        exam: isNaN(parseFloat(s.exam_mark)) ? 0 : parseFloat(s.exam_mark),
+        discipline: s.discipline || "Good",
+        riskLevel: s.risk_level || "Low",
+        confidenceScore: isNaN(parseFloat(s.confidence_score)) ? 90 : parseFloat(s.confidence_score),
+        aiDescription: s.ai_description || null,
+        aiRecommendations: s.ai_recommendations || [],
+        enrolledModules,
+        recentAttendance: [],
+        interventions: interventionsRes.rows.map((i) => ({
+          id: i.id,
+          type: i.type,
+          note: i.note,
+          status: i.status,
+          date: i.date ? new Date(i.date).toISOString().split("T")[0] : ""
+        })),
       },
       enrolledModuleIds,
-      modules: modulesResult.rows.map((m) => ({
-        id: m.id,
-        code: m.code,
-        name: m.name,
-        department: m.department,
-        level: m.level,
-        teacherName: m.teacher_name || "Faculty Registrar"
-      }))
+      modules: mappedModules
     });
   } catch (error) {
     next(error);

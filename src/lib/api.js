@@ -148,11 +148,17 @@ export const analyticsAPI = {
   getSuperAdminDashboard: async () => {
     return request("/analytics/superadmin-dashboard");
   },
+  getTeacherDashboard: async (period = "month") => {
+    return request(`/analytics/teacher-dashboard?period=${encodeURIComponent(period)}`);
+  },
 };
 
 export const moduleAPI = {
   getAll: async () => {
     return request("/modules");
+  },
+  getById: async (id) => {
+    return request(`/modules/${id}`);
   },
   create: async (data) => {
     return request("/modules", {
@@ -424,10 +430,33 @@ export const logsAPI = {
 };
 
 export const contactAPI = {
+  getInfo: async () => {
+    return request("/contact/info");
+  },
+  updateInfo: async (payload) => {
+    return request("/contact/info", {
+      method: "PUT",
+      body: JSON.stringify(payload),
+    });
+  },
   send: async (payload) => {
     return request("/contact", {
       method: "POST",
       body: JSON.stringify(payload),
+    });
+  },
+  getMessages: async () => {
+    return request("/contact/messages");
+  },
+  updateMessage: async (id, payload) => {
+    return request(`/contact/messages/${id}`, {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    });
+  },
+  deleteMessage: async (id) => {
+    return request(`/contact/messages/${id}`, {
+      method: "DELETE",
     });
   },
 };
