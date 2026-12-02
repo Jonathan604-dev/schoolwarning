@@ -29,7 +29,7 @@ import { toast } from "sonner";
 import gsnLogo from "@/public/gsnLogo.png";
 import { useAuthStore } from "@/stores/authStore";
 import { ROLE_HOME } from "@/constants/roles";
-import { contactAPI } from "@/lib/api";
+import { contactAPI, analyticsAPI } from "@/lib/api";
 
 function Navbar({ darkMode, toggleDark }) {
   const [scrolled, setScrolled] = useState(false);
@@ -208,6 +208,19 @@ export default function LandingPage() {
     website: "https://gsnyagatare.rw",
     officeHours: "School Office Hours: Mon – Fri • 07:30 – 17:00 CAT",
   });
+  const [liveStats, setLiveStats] = useState(() => {
+    try {
+      const raw = sessionStorage.getItem("GSN_public_stats_cache");
+      const parsed = raw ? JSON.parse(raw) : null;
+      if (parsed?.ts && Date.now() - parsed.ts < 60000 && parsed.stats) {
+        return parsed.stats;
+      }
+    } catch {
+      // ignore storage errors
+    }
+    return null;
+  });
+  const [loadingStats, setLoadingStats] = useState(() => !liveStats);
 
   const loadContactInfo = useCallback(() => {
     contactAPI
@@ -220,16 +233,39 @@ export default function LandingPage() {
       .catch(() => {});
   }, []);
 
+  const loadPublicStats = useCallback(() => {
+    analyticsAPI
+      .getPublicStats()
+      .then((res) => {
+        if (res?.success && res.stats) {
+          setLiveStats(res.stats);
+          try {
+            sessionStorage.setItem(
+              "GSN_public_stats_cache",
+              JSON.stringify({ ts: Date.now(), stats: res.stats })
+            );
+          } catch {
+            // ignore
+          }
+        }
+      })
+      .catch(() => {})
+      .finally(() => setLoadingStats(false));
+  }, []);
+
   useEffect(() => {
     loadContactInfo();
+    loadPublicStats();
     const onDbChange = (e) => {
       if (e?.detail?.type === "contact_info_change") {
         loadContactInfo();
+      } else {
+        loadPublicStats();
       }
     };
     window.addEventListener("GSN_db_change", onDbChange);
     return () => window.removeEventListener("GSN_db_change", onDbChange);
-  }, [loadContactInfo]);
+  }, [loadContactInfo, loadPublicStats]);
 
   useEffect(() => {
     window.scrollTo({ top: 0, behavior: "smooth" });
@@ -265,10 +301,50 @@ export default function LandingPage() {
   };
 
   const heroStats = [
-    { icon: Users, value: "842", label: "Total Students", trend: "+5%", accent: "blue" },
-    { icon: GraduationCap, value: "48", label: "Total Teachers", trend: "+0%", accent: "green" },
-    { icon: HeartHandshake, value: "760", label: "Total Parents", trend: "+3%", accent: "blue" },
-    { icon: ShieldCheck, value: "95.2%", label: "Attendance Rate", trend: "+1.1%", accent: "green" },
+    {
+      icon: Users,
+      value: liveStats ? String(liveStats.totalStudents ?? 0) : "—",
+      label: "Total Students",
+      sub: liveStats ? `${liveStats.totalClasses ?? 0} classes` : "Live DB",
+      pct: liveStats?.totalStudents ? 100 : 0,
+      accent: "blue",
+    },
+    {
+      icon: GraduationCap,
+      value: liveStats ? String(liveStats.totalTeachers ?? 0) : "—",
+      label: "Total Teachers",
+      sub: "Assigned staff",
+      pct: liveStats?.totalTeachers ? 100 : 0,
+      accent: "green",
+    },
+    {
+      icon: HeartHandshake,
+      value: liveStats ? String(liveStats.totalParents ?? 0) : "—",
+      label: "Total Parents",
+      sub: "Linked guardians",
+      pct:
+        liveStats?.totalStudents > 0
+          ? Math.min(100, Math.round(((liveStats.totalParents ?? 0) / liveStats.totalStudents) * 100))
+          : 0,
+      accent: "blue",
+    },
+    {
+      icon: ShieldCheck,
+      value:
+        liveStats?.attendanceRate !== null && liveStats?.attendanceRate !== undefined
+          ? `${liveStats.attendanceRate}%`
+          : "0%",
+      label: "Attendance Rate",
+      sub:
+        liveStats?.recordedSessionsCount > 0
+          ? `${liveStats.recordedSessionsCount} sessions`
+          : "Awaiting roll call",
+      pct:
+        liveStats?.attendanceRate !== null && liveStats?.attendanceRate !== undefined
+          ? Math.min(100, Math.round(Number(liveStats.attendanceRate)))
+          : 0,
+      accent: "green",
+    },
   ];
 
   return (
@@ -401,20 +477,24 @@ export default function LandingPage() {
                             <Icon className="h-6 w-6" />
                           </div>
                           <div>
-                            <div className="text-2xl font-extrabold tracking-tight text-foreground leading-none">
-                              {st.value}
-                            </div>
+                            {loadingStats && !liveStats ? (
+                              <div className="h-6 w-14 rounded bg-muted animate-pulse" />
+                            ) : (
+                              <div className="text-2xl font-extrabold tracking-tight text-foreground leading-none">
+                                {st.value}
+                              </div>
+                            )}
                             <div className="text-xs font-semibold text-muted-foreground mt-1">{st.label}</div>
                           </div>
                         </div>
-                        <span className={`text-xs font-bold ${isBlue ? "text-primary" : "text-secondary"}`}>
-                          ↑ {st.trend}
+                        <span className={`text-[11px] font-bold ${isBlue ? "text-primary" : "text-secondary"}`}>
+                          {st.sub}
                         </span>
                       </div>
                       <div className="mt-3 h-1.5 w-full rounded-full bg-muted overflow-hidden">
                         <div
-                          className={`h-full rounded-full ${isBlue ? "bg-primary" : "bg-secondary"}`}
-                          style={{ width: st.label === "Attendance Rate" ? "95%" : "72%" }}
+                          className={`h-full rounded-full transition-all duration-500 ${isBlue ? "bg-primary" : "bg-secondary"}`}
+                          style={{ width: `${st.pct}%` }}
                         />
                       </div>
                     </div>

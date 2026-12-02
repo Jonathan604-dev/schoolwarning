@@ -429,6 +429,9 @@ export default function Modules() {
                     <p className="text-xs text-muted-foreground">
                       {m.department} &bull; {m.semester}
                     </p>
+                    <p className="text-[11px] font-semibold text-primary">
+                      Assigned Teacher: {m.teacherName || "Unassigned"}
+                    </p>
                   </div>
 
                   <div className="grid grid-cols-3 gap-2 border-y border-border/60 py-3 text-center text-xs">
@@ -464,7 +467,7 @@ export default function Modules() {
                     </span>
                     <div className="flex items-center gap-2.5">
                       <Link
-                        to={`/teacher/modules/${m.id}`}
+                        to={`/teacher/my-classes/${m.id}`}
                         className="inline-flex items-center gap-1 text-muted-foreground hover:text-primary font-semibold"
                         title="View Class Details"
                       >
@@ -477,7 +480,7 @@ export default function Modules() {
                         Attendance
                       </Link>
                       <Link
-                        to={`/teacher/marks?moduleId=${encodeURIComponent(m.id)}`}
+                        to={`/teacher/enter-marks?moduleId=${encodeURIComponent(m.id)}`}
                         className="text-secondary font-semibold hover:underline"
                       >
                         Marks

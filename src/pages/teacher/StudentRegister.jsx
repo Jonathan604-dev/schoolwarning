@@ -281,7 +281,7 @@ export default function StudentRegister() {
           </button>
 
           <Link
-            to="/teacher/students"
+            to="/teacher/student-performance"
             className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-border bg-card px-4 text-xs font-semibold text-foreground hover:bg-accent"
           >
             View Class-by-Class Rosters <ArrowRight className="h-3.5 w-3.5" />
@@ -306,7 +306,7 @@ export default function StudentRegister() {
             </div>
           </div>
           <Link
-            to={`/teacher/students/${lastCreated.id}`}
+            to={`/teacher/student-performance/${lastCreated.id}`}
             className="inline-flex items-center gap-1 text-xs font-bold text-primary hover:underline shrink-0"
           >
             Open Student Profile <ArrowRight className="h-3.5 w-3.5" />
@@ -673,7 +673,7 @@ export default function StudentRegister() {
               <div className="rounded-2xl border border-border bg-card shadow-sm overflow-hidden">
                 <div className="bg-[#059669] text-white px-5 py-3.5 flex items-center justify-between">
                   <h2 className="text-sm font-bold">My Classes ({modules.length})</h2>
-                  <Link to="/teacher/modules" className="text-[11px] font-semibold underline">
+                  <Link to="/teacher/my-classes" className="text-[11px] font-semibold underline">
                     Manage Classes
                   </Link>
                 </div>
@@ -682,7 +682,7 @@ export default function StudentRegister() {
                     <div className="text-xs text-muted-foreground py-3 space-y-2">
                       <p>Create a class first in My Classes before registering learners.</p>
                       <Link
-                        to="/teacher/modules"
+                        to="/teacher/my-classes"
                         className="inline-flex items-center gap-1 font-bold text-primary hover:underline"
                       >
                         Go to My Classes <ArrowRight className="h-3 w-3" />
@@ -694,7 +694,7 @@ export default function StudentRegister() {
                         key={m.id}
                         className="pt-2 first:pt-0 flex items-center justify-between text-xs gap-2"
                       >
-                        <Link to={`/teacher/modules/${m.id}`} className="group min-w-0">
+                        <Link to={`/teacher/my-classes/${m.id}`} className="group min-w-0">
                           <div className="font-bold text-foreground group-hover:text-primary truncate">
                             {m.code} &mdash; {m.name}
                           </div>
@@ -712,7 +712,7 @@ export default function StudentRegister() {
               <div className="rounded-2xl border border-border bg-card shadow-sm overflow-hidden">
                 <div className="bg-[#08439E] text-white px-5 py-3.5 flex items-center justify-between">
                   <h2 className="text-sm font-bold">Registered Students ({students.length})</h2>
-                  <Link to="/teacher/students" className="text-[11px] font-semibold underline">
+                  <Link to="/teacher/student-performance" className="text-[11px] font-semibold underline">
                     Class Rosters
                   </Link>
                 </div>
@@ -751,7 +751,7 @@ export default function StudentRegister() {
                           </div>
                         </div>
                         <Link
-                          to={`/teacher/students/${s.id}`}
+                          to={`/teacher/student-performance/${s.id}`}
                           className="p-1.5 rounded border border-border text-muted-foreground hover:text-primary shrink-0"
                           title="View Student Profile"
                         >

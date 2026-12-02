@@ -73,37 +73,35 @@ function appendAuditLog(db, { user = "System", role = "SYSTEM", action, category
 }
 
 function collectParentContacts(student = {}, parentRecord = null) {
-  const splitTokens = (val) =>
-    String(val || "")
-      .split(/[,/;]+/)
-      .map((item) => item.trim())
-      .filter(Boolean);
-
   const phones = Array.from(
-    new Set([
-      ...splitTokens(student?.fatherPhone),
-      ...splitTokens(student?.motherPhone),
-      ...splitTokens(student?.parentPhone),
-      ...(Array.isArray(student?.parentPhones) ? student.parentPhones.flatMap(splitTokens) : []),
-      ...splitTokens(parentRecord?.fatherPhone),
-      ...splitTokens(parentRecord?.motherPhone),
-      ...splitTokens(parentRecord?.phone),
-      ...(Array.isArray(parentRecord?.phones) ? parentRecord.phones.flatMap(splitTokens) : []),
-    ])
+    new Set(
+      [
+        student?.fatherPhone,
+        student?.motherPhone,
+        student?.parentPhone,
+        ...(Array.isArray(student?.parentPhones) ? student.parentPhones : []),
+        parentRecord?.fatherPhone,
+        parentRecord?.motherPhone,
+        parentRecord?.phone,
+        ...(Array.isArray(parentRecord?.phones) ? parentRecord.phones : []),
+      ]
+        .map((p) => String(p || "").trim())
+        .filter(Boolean)
+    )
   );
   const emails = Array.from(
     new Set(
       [
-        ...splitTokens(student?.fatherEmail),
-        ...splitTokens(student?.motherEmail),
-        ...splitTokens(student?.parentEmail),
-        ...(Array.isArray(student?.parentEmails) ? student.parentEmails.flatMap(splitTokens) : []),
-        ...splitTokens(parentRecord?.fatherEmail),
-        ...splitTokens(parentRecord?.motherEmail),
-        ...splitTokens(parentRecord?.email),
-        ...(Array.isArray(parentRecord?.emails) ? parentRecord.emails.flatMap(splitTokens) : []),
+        student?.fatherEmail,
+        student?.motherEmail,
+        student?.parentEmail,
+        ...(Array.isArray(student?.parentEmails) ? student.parentEmails : []),
+        parentRecord?.fatherEmail,
+        parentRecord?.motherEmail,
+        parentRecord?.email,
+        ...(Array.isArray(parentRecord?.emails) ? parentRecord.emails : []),
       ]
-        .map((e) => e.toLowerCase())
+        .map((e) => String(e || "").trim().toLowerCase())
         .filter((e) => e.includes("@"))
     )
   );
@@ -510,13 +508,7 @@ function createInitialDb() {
       { id: "sess-1", moduleId: "m1", name: "Week 1 Morning Roll Call", date: new Date().toISOString().slice(0, 10) },
     ],
     attendanceRecords: [],
-    retentionMonthlyTrend: [
-      { month: "Jan", retentionRate: 98.2, highRiskFlags: 2 },
-      { month: "Feb", retentionRate: 97.5, highRiskFlags: 3 },
-      { month: "Mar", retentionRate: 96.1, highRiskFlags: 4 },
-      { month: "Apr", retentionRate: 95.8, highRiskFlags: 3 },
-      { month: "May", retentionRate: 96.4, highRiskFlags: 1 },
-    ],
+    retentionMonthlyTrend: [],
     systemSettings: { ...DEFAULT_SYSTEM_SETTINGS },
     rolesMatrix: DEFAULT_ROLES_MATRIX,
     auditLogs: [
@@ -700,24 +692,39 @@ function readDb() {
 }
 
 const teacherDashboardCache = new Map();
+const adminDashboardCache = new Map();
+const superAdminDashboardCache = new Map();
+const publicStatsCache = new Map();
 const modulesListCache = new Map();
 const studentsListCache = new Map();
 const attendanceListCache = new Map();
+const parentsListCache = new Map();
+const announcementsListCache = new Map();
 const TEACHER_CACHE_TTL_MS = 15000;
 
 function writeDb(db) {
   teacherDashboardCache.clear();
+  adminDashboardCache.clear();
+  superAdminDashboardCache.clear();
+  publicStatsCache.clear();
   modulesListCache.clear();
   studentsListCache.clear();
   attendanceListCache.clear();
+  parentsListCache.clear();
+  announcementsListCache.clear();
   fs.writeFileSync(DB_FILE, JSON.stringify(db, null, 2));
 }
 
 function emitChange(req, type, payload = {}) {
   teacherDashboardCache.clear();
+  adminDashboardCache.clear();
+  superAdminDashboardCache.clear();
+  publicStatsCache.clear();
   modulesListCache.clear();
   studentsListCache.clear();
   attendanceListCache.clear();
+  parentsListCache.clear();
+  announcementsListCache.clear();
   const io = req.app?.get("io");
   if (io) io.emit("db_change", { type, ...payload });
 }
@@ -805,9 +812,14 @@ export function createLocalFallbackRouter() {
         role: user.role,
         campus: user.campus,
         department: user.department,
-        phone: user.phone,
-        avatar: user.avatar_url,
+        phone: user.phone || "",
+        avatar: user.avatar_url || null,
+        bio: user.bio || "",
+        qualification: user.qualification || "",
+        status: user.status || "active",
+        permissions: user.permissions || defaultPermsForRole(user.role),
         isFirstLogin: user.is_first_login,
+        createdAt: user.created_at || null,
       },
     });
   });
@@ -816,13 +828,63 @@ export function createLocalFallbackRouter() {
     const db = readDb();
     const user = db.users.find((u) => u.id === req.user.id);
     if (!user) return res.status(404).json({ success: false, message: "User not found." });
-    if (req.body.name) user.name = req.body.name;
-    if (req.body.phone) user.phone = req.body.phone;
-    if (req.body.avatar) user.avatar_url = req.body.avatar;
+
+    const { name, email, phone, department, campus, bio, qualification, avatar, removeAvatar } =
+      req.body || {};
+
+    if (name !== undefined && !String(name).trim()) {
+      return res.status(400).json({ success: false, message: "Full name cannot be empty." });
+    }
+    if (email !== undefined) {
+      const cleanEmail = String(email).trim().toLowerCase();
+      if (!cleanEmail || !cleanEmail.includes("@")) {
+        return res.status(400).json({ success: false, message: "Please provide a valid email address." });
+      }
+      const duplicate = db.users.some(
+        (u) => u.id !== user.id && String(u.email || "").trim().toLowerCase() === cleanEmail
+      );
+      if (duplicate) {
+        return res.status(400).json({ success: false, message: "That email address is already used by another account." });
+      }
+      user.email = cleanEmail;
+    }
+
+    if (name !== undefined) {
+      user.name = String(name).trim();
+      (db.modules || []).forEach((m) => {
+        if (m.teacherId === user.id || m.createdBy === user.id) {
+          m.teacherName = user.name;
+        }
+      });
+    }
+    if (phone !== undefined) user.phone = String(phone).trim();
+    if (department !== undefined) user.department = department ? String(department).trim() : null;
+    if (campus !== undefined && String(campus).trim()) user.campus = String(campus).trim();
+    if (bio !== undefined) user.bio = String(bio).trim();
+    if (qualification !== undefined) user.qualification = String(qualification).trim();
+    if (removeAvatar) {
+      user.avatar_url = null;
+    } else if (avatar !== undefined) {
+      user.avatar_url = avatar;
+    }
+
+    appendAuditLog(db, {
+      user: user.name,
+      role: user.role,
+      action: `Updated personal profile details (${user.email})`,
+      category: "USER_MANAGEMENT",
+      severity: "info",
+      ipAddress: req.ip || "127.0.0.1",
+    });
     writeDb(db);
+    emitChange(req, "user_change", { id: user.id });
+    if (name !== undefined) {
+      emitChange(req, "module_change", { teacherId: user.id });
+    }
+
     return res.status(200).json({
       success: true,
-      message: "Profile updated.",
+      message: "Profile updated successfully.",
       user: {
         id: user.id,
         name: user.name,
@@ -830,57 +892,250 @@ export function createLocalFallbackRouter() {
         role: user.role,
         campus: user.campus,
         department: user.department,
-        phone: user.phone,
-        avatar: user.avatar_url,
+        phone: user.phone || "",
+        avatar: user.avatar_url || null,
+        bio: user.bio || "",
+        qualification: user.qualification || "",
+        status: user.status || "active",
+        permissions: user.permissions || defaultPermsForRole(user.role),
+        isFirstLogin: user.is_first_login,
+        createdAt: user.created_at || null,
       },
     });
   });
 
   router.put("/auth/change-password", protect, async (req, res) => {
-    const { newPassword } = req.body || {};
+    const { currentPassword, newPassword } = req.body || {};
     if (!newPassword || String(newPassword).length < 6) {
       return res.status(400).json({ success: false, message: "New password must be at least 6 characters." });
     }
     const db = readDb();
     const user = db.users.find((u) => u.id === req.user.id);
     if (!user) return res.status(404).json({ success: false, message: "User not found." });
-    user.password_hash = await bcrypt.hash(newPassword, 10);
+
+    if (currentPassword !== undefined) {
+      const isMatch = await bcrypt.compare(String(currentPassword), user.password_hash || "");
+      if (!isMatch) {
+        return res.status(400).json({ success: false, message: "Current password is incorrect." });
+      }
+    }
+
+    user.password_hash = await bcrypt.hash(String(newPassword), 10);
     user.is_first_login = false;
+    appendAuditLog(db, {
+      user: user.name,
+      role: user.role,
+      action: "Changed account password",
+      category: "SECURITY",
+      severity: "info",
+      ipAddress: req.ip || "127.0.0.1",
+    });
     writeDb(db);
-    return res.status(200).json({ success: true, message: "Password updated." });
+    emitChange(req, "user_change", { id: user.id });
+    return res.status(200).json({ success: true, message: "Password updated successfully." });
   });
 
-  // ANALYTICS
-  router.get("/analytics/superadmin-dashboard", protect, (_req, res) => {
+  // ANALYTICS (Public Landing Stats + Role Dashboards)
+  router.get("/analytics/public-stats", (_req, res) => {
+    const cached = publicStatsCache.get("public");
+    if (cached && Date.now() - cached.ts < TEACHER_CACHE_TTL_MS) {
+      return res.status(200).json({ ...cached.payload, cached: true });
+    }
     const db = readDb();
-    const high = db.students.filter((s) => s.riskLevel === "High").length;
-    const med = db.students.filter((s) => s.riskLevel === "Medium").length;
-    const low = db.students.filter((s) => s.riskLevel === "Low").length;
-    const avgGrade = db.students.length
-      ? Number((db.students.reduce((a, s) => a + Number(s.avgGrade || 0), 0) / db.students.length).toFixed(1))
-      : 0;
-    const activeUsers = db.users.filter((u) => (u.status || "active") === "active").length;
-    const deactivatedUsers = db.users.filter((u) => (u.status || "active") !== "active").length;
-    const schoolAdminsCount = db.users.filter((u) => u.role === "CAMPUS_ADMIN").length;
-    const teachersCount = db.users.filter((u) => u.role === "TEACHER").length;
-    const sysAdminsCount = db.users.filter((u) => u.role === "SUPER_ADMIN").length;
-    const cfg = db.systemSettings || DEFAULT_SYSTEM_SETTINGS;
+    const students = db.students || [];
+    const teachers = (db.users || []).filter((u) => u.role === "TEACHER");
+    const parents = db.parents || [];
+    const modules = db.modules || [];
+    const recordedAttStudents = students.filter((s) => s.attendanceRecorded !== false);
+    const attendanceRate = recordedAttStudents.length
+      ? Number(
+          (
+            recordedAttStudents.reduce((acc, s) => acc + Number(s.attendance || 0), 0) /
+            recordedAttStudents.length
+          ).toFixed(1)
+        )
+      : null;
 
-    return res.status(200).json({
+    const payload = {
       success: true,
+      cached: false,
       stats: {
-        totalCampuses: db.campuses.length,
+        totalStudents: students.length,
+        totalTeachers: teachers.length,
+        totalParents: parents.length,
+        totalClasses: modules.length,
+        attendanceRate,
+        recordedAttendanceStudents: recordedAttStudents.length,
+        recordedSessionsCount: (db.sessions || []).length,
+      },
+    };
+    publicStatsCache.set("public", { ts: Date.now(), payload });
+    return res.status(200).json(payload);
+  });
+
+  router.get("/analytics/superadmin-dashboard", protect, (req, res) => {
+    const attPeriod = String(req.query.period || "term");
+    const cacheKey = `superadmin:${attPeriod}`;
+    const cached = superAdminDashboardCache.get(cacheKey);
+    if (cached && Date.now() - cached.ts < TEACHER_CACHE_TTL_MS) {
+      return res.status(200).json({ ...cached.payload, cached: true });
+    }
+
+    const db = readDb();
+    const students = db.students || [];
+    const users = db.users || [];
+    const modules = db.modules || [];
+    const high = students.filter((s) => s.riskLevel === "High").length;
+    const med = students.filter((s) => s.riskLevel === "Medium").length;
+    const low = students.filter((s) => s.riskLevel === "Low").length;
+    const totalStudents = students.length;
+    const atRiskStudents = high + med;
+    const atRiskPct = totalStudents ? Math.round((atRiskStudents / totalStudents) * 100) : 0;
+
+    const avgGrade = totalStudents
+      ? Number((students.reduce((a, s) => a + Number(s.avgGrade || 0), 0) / totalStudents).toFixed(1))
+      : 0;
+    const activeUsers = users.filter((u) => (u.status || "active") === "active").length;
+    const deactivatedUsers = users.filter((u) => (u.status || "active") !== "active").length;
+    const schoolAdminsCount = users.filter((u) => u.role === "CAMPUS_ADMIN").length;
+    const teachersCount = users.filter((u) => u.role === "TEACHER").length;
+    const sysAdminsCount = users.filter((u) => u.role === "SUPER_ADMIN").length;
+    const cfg = { ...DEFAULT_SYSTEM_SETTINGS, ...(db.systemSettings || {}) };
+    const attendanceLimit = Number(cfg.attendanceLimit || 80);
+
+    // Real Attendance Trend (Present % vs Absent %) from saved sessions + attendanceRecords
+    const now = Date.now();
+    const daysWindow = attPeriod === "month" ? 30 : attPeriod === "lastTerm" ? 120 : 365;
+    const cutoff = now - daysWindow * 24 * 60 * 60 * 1000;
+    const sessionBars = (db.attendanceRecords || [])
+      .map((rec, idx) => {
+        const sess = (db.sessions || []).find((x) => x.id === rec.sessionId);
+        const dateStr = sess?.date || (rec.updatedAt ? String(rec.updatedAt).slice(0, 10) : "");
+        const ts = dateStr ? Date.parse(dateStr) || Date.parse(rec.updatedAt || "") || 0 : 0;
+        const vals = Object.values(rec.attendanceMap || {});
+        if (vals.length === 0) return null;
+        const presentCount = vals.filter((v) => v === "present" || v === "excused" || v === "late").length;
+        const absentCount = vals.filter((v) => v === "absent").length;
+        const presentRate = Math.round((presentCount / vals.length) * 100);
+        const absentRate = Math.round((absentCount / vals.length) * 100);
+        return {
+          label: dateStr || `Session ${idx + 1}`,
+          ts,
+          present: presentRate,
+          absent: absentRate,
+        };
+      })
+      .filter((x) => x && (!x.ts || x.ts >= cutoff))
+      .sort((a, b) => a.ts - b.ts);
+
+    const attendanceBars = sessionBars;
+
+    // Recently Recorded Absences strictly from real attendanceRecords or low-attendance students
+    const recordedAbsences = [];
+    (db.attendanceRecords || []).forEach((rec) => {
+      const sess = (db.sessions || []).find((x) => x.id === rec.sessionId);
+      const mod = modules.find((m) => m.id === rec.moduleId);
+      const dateStr = sess?.date || (rec.updatedAt ? String(rec.updatedAt).slice(0, 10) : "");
+      Object.entries(rec.attendanceMap || {}).forEach(([studentId, status]) => {
+        if (status === "absent" || status === "late") {
+          const stu = students.find((s) => s.id === studentId);
+          if (stu) {
+            recordedAbsences.push({
+              id: `${rec.sessionId || rec.moduleId}-${studentId}`,
+              studentId: stu.id,
+              studentName: stu.name,
+              className: mod ? `${mod.level || ""} • ${mod.code}`.trim() : stu.level || "—",
+              date: dateStr,
+              status: status === "absent" ? "Absent" : "Late",
+            });
+          }
+        }
+      });
+    });
+
+    const lowAttFallbackAbsences =
+      recordedAbsences.length > 0
+        ? recordedAbsences.slice(0, 6)
+        : students
+            .filter(
+              (s) =>
+                (s.attendanceRecorded !== false && Number(s.attendance || 0) < attendanceLimit) ||
+                Number(s.missedDays || 0) > 0
+            )
+            .sort((a, b) => Number(a.attendance || 0) - Number(b.attendance || 0))
+            .slice(0, 6)
+            .map((s) => {
+              const mod = modules.find((m) => m.id === s.moduleId);
+              return {
+                id: `att-${s.id}`,
+                studentId: s.id,
+                studentName: s.name,
+                className: mod ? `${mod.level || ""} • ${mod.code}`.trim() : s.level || "—",
+                date: s.createdAt ? String(s.createdAt).slice(0, 10) : "",
+                status:
+                  s.attendanceRecorded !== false && Number(s.attendance || 0) < attendanceLimit
+                    ? "Low Att."
+                    : "Missed",
+              };
+            });
+
+    // Real monthly summary derived strictly from actual user & student createdAt dates
+    const monthBuckets = new Map();
+    const toMonthKey = (iso) => {
+      const d = iso ? new Date(iso) : new Date();
+      if (Number.isNaN(d.getTime())) return null;
+      return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}`;
+    };
+    const toMonthLabel = (key) => {
+      const [y, m] = key.split("-");
+      return new Date(Date.UTC(Number(y), Number(m) - 1, 1)).toLocaleDateString("en-US", {
+        month: "short",
+        year: "2-digit",
+        timeZone: "UTC",
+      });
+    };
+    users.forEach((u) => {
+      const k = toMonthKey(u.created_at || u.createdAt) || toMonthKey(new Date().toISOString());
+      if (!monthBuckets.has(k)) monthBuckets.set(k, { users: 0, students: 0 });
+      monthBuckets.get(k).users += 1;
+    });
+    students.forEach((s) => {
+      const k = toMonthKey(s.createdAt) || toMonthKey(new Date().toISOString());
+      if (!monthBuckets.has(k)) monthBuckets.set(k, { users: 0, students: 0 });
+      monthBuckets.get(k).students += 1;
+    });
+    const sortedKeys = Array.from(monthBuckets.keys()).sort();
+    let cumUsers = 0;
+    let cumStudents = 0;
+    const systemOverview = sortedKeys.map((k) => {
+      const b = monthBuckets.get(k);
+      cumUsers += b.users;
+      cumStudents += b.students;
+      return {
+        month: toMonthLabel(k),
+        users: cumUsers,
+        students: cumStudents,
+      };
+    });
+
+    const payload = {
+      success: true,
+      cached: false,
+      stats: {
+        totalCampuses: (db.campuses || []).length,
         totalAdmins: schoolAdminsCount,
         schoolAdminsCount,
         teachersCount,
         sysAdminsCount,
         totalTeachers: teachersCount,
-        totalUsers: db.users.length,
+        totalUsers: users.length,
         activeUsers,
         deactivatedUsers,
-        totalStudents: db.students.length,
-        atRiskStudents: high + med,
-        totalModules: db.modules.length,
+        totalStudents,
+        totalClasses: modules.length,
+        atRiskStudents,
+        atRiskPct,
+        totalModules: modules.length,
         totalAuditEvents: (db.auditLogs || []).length,
         securityWarnings: (db.auditLogs || []).filter((l) => l.severity === "warning").length,
         systemUptimeSeconds: Math.floor((Date.now() - SERVER_BOOT_TIME) / 1000),
@@ -889,49 +1144,216 @@ export function createLocalFallbackRouter() {
         emailGatewayStatus: cfg.emailEnabled ? "Connected" : "Disabled",
         securityStatus: cfg.maintenanceMode ? "Maintenance" : "Protected",
       },
-      riskByCampus: db.campuses.map((c) => ({
+      riskByCampus: (db.campuses || []).map((c) => ({
         campus: c.name,
         code: c.code,
-        total: db.students.length,
-        atRisk: high + med,
+        total: totalStudents,
+        atRisk: atRiskStudents,
       })),
       riskDistribution: [
-        { name: "High Risk", value: high },
-        { name: "Medium Risk", value: med },
-        { name: "Low Risk", value: low },
+        { name: "Low Risk", value: low, color: "#08439E" },
+        { name: "Medium Risk", value: med, color: "#059669" },
+        { name: "High Risk", value: high, color: "#E2E8F0" },
       ],
-      campusAvgMarks: db.campuses.map((c) => ({ campus: c.name, code: c.code, avg: avgGrade })),
+      systemOverview,
+      attendanceBars,
+      recentAbsences: lowAttFallbackAbsences,
+      campusAvgMarks: (db.campuses || []).map((c) => ({ campus: c.name, code: c.code, avg: avgGrade })),
       recentActivity: (db.auditLogs || []).slice(0, 15),
-      enrollmentTrend: db.retentionMonthlyTrend.map((m, i) => ({
+      enrollmentTrend: systemOverview.map((m) => ({
         month: m.month,
-        students: Math.max(1, db.students.length - (4 - i)),
+        students: m.students,
       })),
-    });
+    };
+
+    superAdminDashboardCache.set(cacheKey, { ts: Date.now(), payload });
+    return res.status(200).json(payload);
   });
 
-  router.get("/analytics/dashboard", protect, (_req, res) => {
-    const db = readDb();
-    const total = db.students.length;
-    const avgAtt = total ? Number((db.students.reduce((a, s) => a + Number(s.attendance), 0) / total).toFixed(1)) : 0;
-    const avgGrd = total ? Number((db.students.reduce((a, s) => a + Number(s.avgGrade), 0) / total).toFixed(1)) : 0;
-    const cfg = { ...DEFAULT_SYSTEM_SETTINGS, ...(db.systemSettings || {}) };
-    const parents = db.parents || [];
-    const responsiveParents = parents.filter((p) => p.engagementStatus === "Responsive" || (p.feedback || []).length > 0).length;
-    const smsSentTotal = parents.reduce((sum, p) => sum + Number(p.smsSentCount || 0), 0);
-    const repeatedAbsencesCount = db.students.filter((s) => Number(s.attendance) < Number(cfg.attendanceLimit || 80)).length;
+  router.get("/analytics/dashboard", protect, (req, res) => {
+    const period = req.query.period === "month" ? "month" : "term";
+    const cacheKey = `admin:${period}`;
+    const cached = adminDashboardCache.get(cacheKey);
+    if (cached && Date.now() - cached.ts < TEACHER_CACHE_TTL_MS) {
+      return res.status(200).json({ ...cached.payload, cached: true });
+    }
 
-    return res.status(200).json({
+    const db = readDb();
+    const students = db.students || [];
+    const teachers = (db.users || []).filter((u) => u.role === "TEACHER");
+    const parents = db.parents || [];
+    const modules = db.modules || [];
+    const cfg = { ...DEFAULT_SYSTEM_SETTINGS, ...(db.systemSettings || {}) };
+    const attendanceLimit = Number(cfg.attendanceLimit || 80);
+    const gpaWarningLimit = Number(cfg.gpaWarningLimit || 60);
+
+    const total = students.length;
+    const recordedAttList = students.filter((s) => s.attendanceRecorded !== false);
+    const recordedGradeList = students.filter((s) => s.marksRecorded !== false);
+    const avgAtt = recordedAttList.length
+      ? Number(
+          (recordedAttList.reduce((a, s) => a + Number(s.attendance || 0), 0) / recordedAttList.length).toFixed(1)
+        )
+      : 0;
+    const avgGrd = recordedGradeList.length
+      ? Number(
+          (recordedGradeList.reduce((a, s) => a + Number(s.avgGrade || 0), 0) / recordedGradeList.length).toFixed(1)
+        )
+      : 0;
+
+    const highRiskCount = students.filter((s) => s.riskLevel === "High").length;
+    const mediumRiskCount = students.filter((s) => s.riskLevel === "Medium").length;
+    const lowRiskCount = students.filter((s) => s.riskLevel === "Low").length;
+    const atRiskCount = highRiskCount + mediumRiskCount;
+
+    const responsiveParents = parents.filter(
+      (p) => p.engagementStatus === "Responsive" || (p.feedback || []).length > 0
+    ).length;
+    const smsSentTotal = parents.reduce((sum, p) => sum + Number(p.smsSentCount || 0), 0);
+    const repeatedAbsencesCount = students.filter(
+      (s) => s.attendanceRecorded !== false && Number(s.attendance || 0) < attendanceLimit
+    ).length;
+
+    // Real Attendance Trend from saved attendanceRecords + sessions
+    const now = Date.now();
+    const monthCutoff = now - 30 * 24 * 60 * 60 * 1000;
+    const rawAttendancePoints = (db.attendanceRecords || [])
+      .map((rec) => {
+        const sess = (db.sessions || []).find((x) => x.id === rec.sessionId);
+        const dateStr = sess?.date || (rec.updatedAt ? String(rec.updatedAt).slice(0, 10) : "");
+        const ts = dateStr ? Date.parse(dateStr) || Date.parse(rec.updatedAt || "") || 0 : 0;
+        const statuses = Object.values(rec.attendanceMap || {});
+        if (statuses.length === 0) return null;
+        let weighted = 0;
+        statuses.forEach((st) => {
+          if (st === "present" || st === "excused") weighted += 1;
+          else if (st === "late") weighted += 0.75;
+        });
+        return {
+          label: sess?.name ? `${dateStr || ""}` : dateStr || "Roll Call",
+          sessionName: sess?.name || "Session",
+          date: dateStr,
+          ts,
+          attendanceRate: Math.round((weighted / statuses.length) * 100),
+          targetRate: attendanceLimit,
+        };
+      })
+      .filter((p) => p && (period === "term" || !p.ts || p.ts >= monthCutoff))
+      .sort((a, b) => a.ts - b.ts);
+
+    const attendanceTrend = rawAttendancePoints.map((p, idx) => ({
+      label: p.date || `S${idx + 1}`,
+      attendanceRate: p.attendanceRate,
+      targetRate: p.targetRate,
+      sessionName: p.sessionName,
+    }));
+
+    // Real Academic Performance by class level (or module)
+    const levelMap = new Map();
+    students.forEach((s) => {
+      const lvl = s.level || "Unassigned";
+      if (!levelMap.has(lvl)) {
+        levelMap.set(lvl, { label: lvl, totalGrade: 0, totalAtt: 0, count: 0 });
+      }
+      const entry = levelMap.get(lvl);
+      entry.totalGrade += Number(s.avgGrade || 0);
+      entry.totalAtt += Number(s.attendance || 0);
+      entry.count += 1;
+    });
+
+    const performanceByLevel = Array.from(levelMap.values()).map((e) => ({
+      label: e.label,
+      avgGrade: e.count ? Math.round(e.totalGrade / e.count) : 0,
+      avgAttendance: e.count ? Math.round(e.totalAtt / e.count) : 0,
+      students: e.count,
+    }));
+
+    const performanceByModule = modules.map((m) => {
+      const modStudents = students.filter(
+        (s) => s.moduleId === m.id || (Array.isArray(s.enrolledModuleIds) && s.enrolledModuleIds.includes(m.id))
+      );
+      const avgG = modStudents.length
+        ? Math.round(modStudents.reduce((a, s) => a + Number(s.avgGrade || 0), 0) / modStudents.length)
+        : 0;
+      const avgA = modStudents.length
+        ? Math.round(modStudents.reduce((a, s) => a + Number(s.attendance || 0), 0) / modStudents.length)
+        : 0;
+      return {
+        label: m.code,
+        fullName: m.name,
+        avgGrade: avgG,
+        avgAttendance: avgA,
+        students: modStudents.length,
+      };
+    });
+
+    // Recent Activities strictly from real interventions & auditLogs
+    const recentActivities = [
+      ...(db.interventions || []).slice(0, 5).map((inv) => ({
+        id: inv.id,
+        date: inv.date || "",
+        text: `${inv.type} recorded for ${inv.studentName} (${inv.status})`,
+        category: "intervention",
+      })),
+      ...(db.auditLogs || [])
+        .filter((l) => l.category !== "AUTH")
+        .slice(0, 6)
+        .map((log) => ({
+          id: log.id,
+          date: log.createdAt ? String(log.createdAt).slice(0, 10) : log.time || "",
+          text: log.action,
+          category: String(log.category || "system").toLowerCase(),
+        })),
+    ].slice(0, 7);
+
+    const riskPriority = { High: 0, Medium: 1, Low: 2 };
+    const recentAttentionStudents = [...students]
+      .sort((a, b) => {
+        const rp = (riskPriority[a.riskLevel] ?? 2) - (riskPriority[b.riskLevel] ?? 2);
+        if (rp !== 0) return rp;
+        return Number(a.attendance || 0) - Number(b.attendance || 0);
+      })
+      .slice(0, 6)
+      .map((s) => {
+        const mod = modules.find((m) => m.id === s.moduleId);
+        return {
+          id: s.id,
+          regNo: s.regNo || s.id,
+          name: s.name,
+          classLabel: mod ? `${mod.level || ""} • ${mod.code}`.trim() : s.level || "—",
+          attendance: Number(s.attendance || 0),
+          avgGrade: Number(s.avgGrade || 0),
+          riskLevel: s.riskLevel || "Low",
+          warningReviewed: Boolean(s.warningReviewed),
+          reason:
+            s.attendanceRecorded !== false && Number(s.attendance || 0) < attendanceLimit
+              ? `Attendance at ${s.attendance}%`
+              : s.marksRecorded !== false && Number(s.avgGrade || 0) < gpaWarningLimit
+                ? `Average marks at ${s.avgGrade}%`
+                : s.aiDescription || "On Track",
+        };
+      });
+
+    const payload = {
       success: true,
+      cached: false,
       data: {
         summary: {
           totalStudents: total,
+          totalTeachers: teachers.length,
+          totalParents: parents.length,
+          classesCount: modules.length,
           averageAttendance: avgAtt,
           averageGrade: avgGrd,
-          activeInterventions: db.interventions.length,
+          atRiskCount,
+          highRiskCount,
+          mediumRiskCount,
+          lowRiskCount,
+          activeInterventions: (db.interventions || []).length,
           repeatedAbsencesCount,
           thresholds: {
-            attendanceLimit: Number(cfg.attendanceLimit || 80),
-            gpaWarningLimit: Number(cfg.gpaWarningLimit || 60),
+            attendanceLimit,
+            gpaWarningLimit,
             repeatedAbsenceDays: Number(cfg.repeatedAbsenceDays || 3),
           },
           parentEngagement: {
@@ -942,32 +1364,47 @@ export function createLocalFallbackRouter() {
           },
         },
         riskDistribution: [
-          { name: "High Risk", value: db.students.filter((s) => s.riskLevel === "High").length, color: "#EF4444" },
-          { name: "Medium Risk", value: db.students.filter((s) => s.riskLevel === "Medium").length, color: "#F59E0B" },
-          { name: "Low Risk", value: db.students.filter((s) => s.riskLevel === "Low").length, color: "#10B981" },
+          { name: "High Risk", value: highRiskCount, color: "#08439E" },
+          { name: "Medium Risk", value: mediumRiskCount, color: "#059669" },
+          { name: "Low Risk", value: lowRiskCount, color: "#CBD5E1" },
         ],
-        departmentBreakdown: db.departments.map((d) => {
-          const ds = db.students.filter((s) => s.department === d.name);
+        attendanceTrend,
+        performanceByLevel,
+        performanceByModule,
+        departmentBreakdown: (db.departments || []).map((d) => {
+          const ds = students.filter((s) => s.department === d.name);
           return {
             department: d.name,
             total: ds.length,
             highRisk: ds.filter((s) => s.riskLevel === "High").length,
-            avgAttendance: ds.length ? Number((ds.reduce((a, s) => a + s.attendance, 0) / ds.length).toFixed(1)) : 0,
-            avgGrade: ds.length ? Number((ds.reduce((a, s) => a + s.avgGrade, 0) / ds.length).toFixed(1)) : 0,
+            avgAttendance: ds.length
+              ? Number((ds.reduce((a, s) => a + Number(s.attendance || 0), 0) / ds.length).toFixed(1))
+              : 0,
+            avgGrade: ds.length
+              ? Number((ds.reduce((a, s) => a + Number(s.avgGrade || 0), 0) / ds.length).toFixed(1))
+              : 0,
           };
         }),
         retentionMonthlyTrend: db.retentionMonthlyTrend,
-        recentRiskIncidents: db.students
+        recentAttentionStudents,
+        recentActivities,
+        recentRiskIncidents: students
           .filter((s) => s.riskLevel !== "Low")
           .map((s) => ({
             id: s.id,
             studentName: s.name,
-            reason: s.attendance < 80 ? `Attendance at ${s.attendance}%` : `Average grade at ${s.avgGrade}%`,
+            reason:
+              Number(s.attendance || 0) < attendanceLimit
+                ? `Attendance at ${s.attendance}%`
+                : `Average grade at ${s.avgGrade}%`,
             risk: s.riskLevel,
-            date: s.createdAt.slice(0, 10),
+            date: (s.createdAt || "").slice(0, 10),
           })),
       },
-    });
+    };
+
+    adminDashboardCache.set(cacheKey, { ts: Date.now(), payload });
+    return res.status(200).json(payload);
   });
 
   router.get("/analytics/teacher-dashboard", protect, (req, res) => {
@@ -1073,8 +1510,8 @@ export function createLocalFallbackRouter() {
         (s) =>
           s.riskLevel === "High" ||
           s.riskLevel === "Medium" ||
-          Number(s.attendance || 0) < attendanceLimit ||
-          Number(s.avgGrade || 0) < gpaWarningLimit
+          (s.attendanceRecorded !== false && Number(s.attendance || 0) < attendanceLimit) ||
+          (s.marksRecorded !== false && Number(s.avgGrade || 0) < gpaWarningLimit)
       )
       .sort((a, b) => {
         const order = { High: 0, Medium: 1, Low: 2 };
@@ -1435,6 +1872,12 @@ export function createLocalFallbackRouter() {
 
   // PARENTS & GUARDIANS + COMMUNICATION TRACKING
   router.get("/parents", protect, (req, res) => {
+    const cacheKey = `${req.user?.id || "anon"}:${req.user?.role || "GUEST"}:${String(req.query.search || "")}`;
+    const cached = parentsListCache.get(cacheKey);
+    if (cached && Date.now() - cached.ts < TEACHER_CACHE_TTL_MS) {
+      return res.status(200).json({ ...cached.payload, cached: true });
+    }
+
     const db = readDb();
     let parents = [...(db.parents || [])];
     if (req.user?.role === "TEACHER" && !hasExtraAccess(db, req.user)) {
@@ -1446,10 +1889,19 @@ export function createLocalFallbackRouter() {
         (p) =>
           String(p.name || "").toLowerCase().includes(q) ||
           String(p.phone || "").toLowerCase().includes(q) ||
+          String(p.email || "").toLowerCase().includes(q) ||
+          String(p.fatherName || "").toLowerCase().includes(q) ||
+          String(p.motherName || "").toLowerCase().includes(q) ||
+          String(p.fatherPhone || "").toLowerCase().includes(q) ||
+          String(p.motherPhone || "").toLowerCase().includes(q) ||
+          String(p.fatherEmail || "").toLowerCase().includes(q) ||
+          String(p.motherEmail || "").toLowerCase().includes(q) ||
           String(p.studentName || "").toLowerCase().includes(q)
       );
     }
-    return res.status(200).json({ success: true, count: parents.length, parents });
+    const payload = { success: true, count: parents.length, parents };
+    parentsListCache.set(cacheKey, { ts: Date.now(), payload });
+    return res.status(200).json({ ...payload, cached: false });
   });
   router.post("/parents", protect, authorize("CAMPUS_ADMIN", "SUPER_ADMIN"), (req, res) => {
     const db = readDb();
@@ -1940,8 +2392,8 @@ export function createLocalFallbackRouter() {
       const q = String(req.query.search).toLowerCase();
       list = list.filter(
         (s) =>
-          s.name.toLowerCase().includes(q) ||
-          s.email.toLowerCase().includes(q) ||
+          (s.name || "").toLowerCase().includes(q) ||
+          (s.email || "").toLowerCase().includes(q) ||
           (s.regNo || "").toLowerCase().includes(q) ||
           (s.id || "").toLowerCase().includes(q),
       );
@@ -2177,6 +2629,12 @@ export function createLocalFallbackRouter() {
     }
     const prevRisk = s.riskLevel;
     Object.assign(s, req.body);
+    if (req.body.cat !== undefined || req.body.exam !== undefined || req.body.avgGrade !== undefined) {
+      s.marksRecorded = true;
+    }
+    if (req.body.attendance !== undefined) {
+      s.attendanceRecorded = true;
+    }
     const r = await calculateStudentRisk(s.attendance, s.avgGrade, { disciplineScore: s.disciplineScore, feesPaidPercent: s.feesPaidPercent });
     s.riskLevel = r.riskLevel;
     s.confidenceScore = r.confidenceScore;
@@ -2345,19 +2803,42 @@ export function createLocalFallbackRouter() {
   });
 
   // ANNOUNCEMENTS
-  router.get("/announcements", protect, (_req, res) => {
+  router.get("/announcements", protect, (req, res) => {
+    const statusFilter = String(req.query.status || "all");
+    const cacheKey = `${req.user?.role || "GUEST"}:${statusFilter}`;
+    const cached = announcementsListCache.get(cacheKey);
+    if (cached && Date.now() - cached.ts < TEACHER_CACHE_TTL_MS) {
+      return res.status(200).json({ ...cached.payload, cached: true });
+    }
+
     const db = readDb();
-    return res.status(200).json({ success: true, count: db.announcements.length, announcements: db.announcements });
+    let list = [...(db.announcements || [])];
+    if (statusFilter !== "all") {
+      list = list.filter((a) => String(a.status || "").toLowerCase() === statusFilter.toLowerCase());
+    }
+    const payload = { success: true, count: list.length, announcements: list };
+    announcementsListCache.set(cacheKey, { ts: Date.now(), payload });
+    return res.status(200).json({ ...payload, cached: false });
   });
   router.post("/announcements", protect, (req, res) => {
     const db = readDb();
+    const title = String(req.body?.title || "").trim();
+    const message = String(req.body?.message || req.body?.content || "").trim();
+    if (!title || !message) {
+      return res.status(400).json({ success: false, message: "Announcement title and message are required." });
+    }
+    const isTeacher = req.user?.role === "TEACHER";
     const ann = {
       id: `ann-${Date.now()}`,
-      title: req.body.title,
-      message: req.body.message,
-      sender: req.user.name,
-      campus: req.body.campus || "All",
-      status: req.body.status || "approved",
+      title,
+      message,
+      sender: req.user?.name || "Staff Member",
+      senderId: req.user?.id || null,
+      senderRole: req.user?.role || "STAFF",
+      campus: req.body?.campus || req.user?.campus || "All",
+      targetClass: req.body?.targetClass || null,
+      priority: req.body?.priority || "normal",
+      status: isTeacher ? "pending" : (req.body?.status || "approved"),
       date: new Date().toISOString().slice(0, 10),
       createdAt: new Date().toISOString(),
     };
@@ -2370,7 +2851,20 @@ export function createLocalFallbackRouter() {
     const db = readDb();
     const ann = db.announcements.find((a) => a.id === req.params.id);
     if (!ann) return res.status(404).json({ success: false, message: "Announcement not found." });
-    Object.assign(ann, req.body);
+    if (
+      req.user?.role === "TEACHER" &&
+      ann.senderId !== req.user.id &&
+      ann.sender !== req.user.name
+    ) {
+      return res.status(403).json({ success: false, message: "Access denied: You can only edit your own notices." });
+    }
+    if (req.body?.title !== undefined) ann.title = String(req.body.title).trim();
+    if (req.body?.message !== undefined) ann.message = String(req.body.message).trim();
+    if (req.body?.targetClass !== undefined) ann.targetClass = req.body.targetClass || null;
+    if (req.body?.priority !== undefined) ann.priority = req.body.priority || "normal";
+    if (req.user?.role !== "TEACHER" && req.body?.status !== undefined) {
+      ann.status = req.body.status;
+    }
     writeDb(db);
     emitChange(req, "announcement_change", { id: ann.id });
     return res.status(200).json({ success: true, announcement: ann });
@@ -2387,6 +2881,15 @@ export function createLocalFallbackRouter() {
   });
   router.delete("/announcements/:id", protect, (req, res) => {
     const db = readDb();
+    const ann = db.announcements.find((a) => a.id === req.params.id);
+    if (!ann) return res.status(404).json({ success: false, message: "Announcement not found." });
+    if (
+      req.user?.role === "TEACHER" &&
+      ann.senderId !== req.user.id &&
+      ann.sender !== req.user.name
+    ) {
+      return res.status(403).json({ success: false, message: "Access denied: You can only delete your own notices." });
+    }
     db.announcements = db.announcements.filter((a) => a.id !== req.params.id);
     writeDb(db);
     emitChange(req, "announcement_change");
@@ -2501,6 +3004,7 @@ export function createLocalFallbackRouter() {
           else if (st === "absent") absentCount++;
         });
       if (count > 0) {
+        stu.attendanceRecorded = true;
         stu.attendance = Math.round((weighted / count) * 100);
         stu.missedDays = absentCount;
         const risk = await calculateStudentRisk(stu.attendance, stu.avgGrade, {
@@ -2550,9 +3054,8 @@ export function createLocalFallbackRouter() {
     return res.status(200).json({
       success: true,
       alertsTriggered,
-      message: `${isUpdate ? "Attendance record updated." : "Daily attendance register saved."}${
-        alertsTriggered > 0 ? ` Sent ${alertsTriggered} parent SMS/Email alert(s).` : ""
-      }`,
+      message: `${isUpdate ? "Attendance record updated." : "Daily attendance register saved."}${alertsTriggered > 0 ? ` Sent ${alertsTriggered} parent SMS/Email alert(s).` : ""
+        }`,
       record: entry,
     });
   };

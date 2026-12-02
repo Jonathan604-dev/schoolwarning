@@ -130,7 +130,7 @@ export const getMe = async (req, res, next) => {
  */
 export const updateProfile = async (req, res, next) => {
   try {
-    const { name, phone, avatar } = req.body;
+    const { name, phone, department, campus, avatar, removeAvatar } = req.body;
 
     if (!name || !phone) {
       return res.status(400).json({
@@ -173,12 +173,17 @@ export const updateProfile = async (req, res, next) => {
     }
 
     // Update in database
-    let queryText = "UPDATE users SET name = $1, phone = $2 WHERE id = $3 RETURNING *";
-    let queryParams = [name, phone, req.user.id];
+    let queryText =
+      "UPDATE users SET name = $1, phone = $2, department = COALESCE($3, department), campus = COALESCE($4, campus) WHERE id = $5 RETURNING *";
+    let queryParams = [name, phone, department || null, campus || null, req.user.id];
 
-    if (avatarUrl) {
-      queryText = "UPDATE users SET name = $1, phone = $2, avatar_url = $3 WHERE id = $4 RETURNING *";
-      queryParams = [name, phone, avatarUrl, req.user.id];
+    if (removeAvatar) {
+      queryText =
+        "UPDATE users SET name = $1, phone = $2, department = COALESCE($3, department), campus = COALESCE($4, campus), avatar_url = NULL WHERE id = $5 RETURNING *";
+    } else if (avatarUrl) {
+      queryText =
+        "UPDATE users SET name = $1, phone = $2, department = COALESCE($3, department), campus = COALESCE($4, campus), avatar_url = $5 WHERE id = $6 RETURNING *";
+      queryParams = [name, phone, department || null, campus || null, avatarUrl, req.user.id];
     }
 
     const result = await query(queryText, queryParams);

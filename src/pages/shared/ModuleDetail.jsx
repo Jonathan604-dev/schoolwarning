@@ -240,7 +240,7 @@ export default function ModuleDetail() {
                       <td className="px-3 py-3 text-right">
                         <button
                           type="button"
-                          onClick={() => navigate(`/teacher/students/${st.id}`)}
+                          onClick={() => navigate(`/teacher/student-performance/${st.id}`)}
                           className="p-1.5 rounded border border-border text-muted-foreground hover:text-primary cursor-pointer"
                           title="View Student Progress"
                         >
