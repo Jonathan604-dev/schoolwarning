@@ -384,7 +384,7 @@ export default function StudentDetail() {
                       <td className="px-4 py-3 text-right whitespace-nowrap">
                         {isTaughtByMe ? (
                           <button
-                            onClick={() => navigate("/teacher/marks")}
+                            onClick={() => navigate("/teacher/enter-marks")}
                             className="inline-flex h-7 px-2.5 items-center gap-1 rounded border border-border bg-card text-muted-foreground hover:text-primary hover:border-primary transition-colors cursor-pointer text-[10px] font-bold shadow-xs"
                             title="Input student marks and attendance"
                           >

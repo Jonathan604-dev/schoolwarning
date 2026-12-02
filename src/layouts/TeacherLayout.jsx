@@ -79,18 +79,18 @@ export default function TeacherLayout() {
 
   const navItems = [
     { to: "/teacher/dashboard", label: "Dashboard", icon: LayoutDashboard },
-    { to: "/teacher/modules", label: "My Classes", icon: Users },
+    { to: "/teacher/my-classes", label: "My Classes", icon: Users },
     { to: "/teacher/student-register", label: "Student Register", icon: UserPlus },
     { to: "/teacher/attendance", label: "Attendance", icon: CalendarCheck },
-    { to: "/teacher/marks", label: "Enter Marks", icon: PenSquare },
-    { to: "/teacher/students", label: "Student Performance", icon: TrendingUp },
+    { to: "/teacher/enter-marks", label: "Enter Marks", icon: PenSquare },
+    { to: "/teacher/student-performance", label: "Student Performance", icon: TrendingUp },
     {
-      to: "/teacher/analysis",
+      to: "/teacher/early-warnings",
       label: "Early Warnings",
       icon: AlertTriangle,
       badge: warningCount > 0 ? warningCount : null,
     },
-    { to: "/teacher/parents", label: "Parent Communication", icon: MessageSquare },
+    { to: "/teacher/parent-communication", label: "Parent Communication", icon: MessageSquare },
     { to: "/teacher/reports", label: "Reports", icon: BarChart3 },
     { to: "/teacher/announcements", label: "Announcements", icon: Megaphone },
     { to: "/teacher/profile", label: "Profile", icon: User },

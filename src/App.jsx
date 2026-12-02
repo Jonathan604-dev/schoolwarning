@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
+import { BrowserRouter, Navigate, Route, Routes, useLocation, useParams } from "react-router-dom";
 import { Toaster } from "sonner";
 import { useAuthStore } from "@/stores/authStore";
 import { ROLES } from "@/constants/roles";
@@ -26,6 +26,7 @@ import SuperLogs from "@/pages/superadmin/Logs";
 import SuperReports from "@/pages/superadmin/Reports";
 import SuperSettings from "@/pages/superadmin/Settings";
 import SuperRolesPermissions from "@/pages/superadmin/RolesPermissions";
+import SuperHelpSupport from "@/pages/superadmin/HelpSupport";
 
 // School Administrator (Head Teacher) Pages
 import AdminDashboard from "@/pages/admin/Dashboard";
@@ -39,6 +40,7 @@ import AdminAnalysis from "@/pages/admin/Analysis";
 import AdminAnnouncements from "@/pages/admin/Announcements";
 import AdminContactMessages from "@/pages/admin/ContactMessages";
 import AdminReports from "@/pages/admin/Reports";
+import AdminAcademicPerformance from "@/pages/admin/AcademicPerformance";
 
 // Teacher Pages
 import TeacherDashboard from "@/pages/teacher/Dashboard";
@@ -58,6 +60,13 @@ import SuperCampusDetail from "@/pages/superadmin/CampusDetail";
 import AdminTeacherDetail from "@/pages/admin/TeacherDetail";
 import SharedModuleDetail from "@/pages/shared/ModuleDetail";
 import SharedStudentDetail from "@/pages/shared/StudentDetail";
+
+function LegacyTeacherRedirect({ to }) {
+  const { id } = useParams();
+  const { search } = useLocation();
+  const target = id ? `${to}/${id}${search}` : `${to}${search}`;
+  return <Navigate to={target} replace />;
+}
 
 export default function App() {
   const darkMode = useAuthStore((s) => s.darkMode);
@@ -101,13 +110,19 @@ export default function App() {
           <Route path="dashboard" element={<SuperDashboard />} />
           <Route path="campuses" element={<SuperCampuses />} />
           <Route path="campuses/:id" element={<SuperCampusDetail />} />
-          <Route path="admins" element={<SuperAdmins />} />
-          <Route path="roles" element={<SuperRolesPermissions />} />
+          <Route path="user-management" element={<SuperAdmins />} />
+          <Route path="admins" element={<Navigate to="/superadmin/user-management" replace />} />
+          <Route path="security" element={<SuperRolesPermissions />} />
+          <Route path="roles" element={<Navigate to="/superadmin/security" replace />} />
           <Route path="analysis" element={<SuperAnalysis />} />
           <Route path="announcements" element={<SuperAnnouncements />} />
-          <Route path="logs" element={<SuperLogs />} />
+          <Route path="system-logs" element={<SuperLogs />} />
+          <Route path="logs" element={<Navigate to="/superadmin/system-logs" replace />} />
           <Route path="reports" element={<SuperReports />} />
-          <Route path="settings" element={<SuperSettings />} />
+          <Route path="school-settings" element={<SuperSettings />} />
+          <Route path="sms-email-settings" element={<SuperSettings />} />
+          <Route path="settings" element={<Navigate to="/superadmin/school-settings" replace />} />
+          <Route path="help-support" element={<SuperHelpSupport />} />
           <Route path="profile" element={<Profile />} />
         </Route>
 
@@ -121,19 +136,27 @@ export default function App() {
           }
         >
           <Route index element={<Navigate to="/admin/dashboard" replace />} />
+          <Route path="campus" element={<Navigate to="/admin/settings" replace />} />
           <Route path="dashboard" element={<AdminDashboard />} />
-          <Route path="campus" element={<AdminManageCampus />} />
-          <Route path="teachers" element={<AdminTeachers />} />
-          <Route path="teachers/:id" element={<AdminTeacherDetail />} />
           <Route path="students" element={<AdminStudents />} />
           <Route path="students/:id" element={<SharedStudentDetail />} />
           <Route path="parents" element={<AdminParents />} />
-          <Route path="modules" element={<AdminModules />} />
+          <Route path="teachers" element={<AdminTeachers />} />
+          <Route path="teachers/:id" element={<AdminTeacherDetail />} />
+          <Route path="classes" element={<AdminModules />} />
+          <Route path="subjects" element={<AdminModules />} />
+          <Route path="modules" element={<Navigate to="/admin/classes" replace />} />
           <Route path="attendance" element={<AdminAttendance />} />
-          <Route path="analysis" element={<AdminAnalysis />} />
+          <Route path="academic-performance" element={<AdminAcademicPerformance />} />
+          <Route path="early-warnings" element={<AdminAnalysis />} />
+          <Route path="interventions" element={<AdminAnalysis />} />
+          <Route path="analysis" element={<Navigate to="/admin/early-warnings" replace />} />
+          <Route path="sms-notifications" element={<AdminParents />} />
           <Route path="announcements" element={<AdminAnnouncements />} />
           <Route path="contact" element={<AdminContactMessages />} />
-          <Route path="reports" element={<AdminReports />} />
+          <Route path="reports-analytics" element={<AdminReports />} />
+          <Route path="reports" element={<Navigate to="/admin/reports-analytics" replace />} />
+          <Route path="settings" element={<AdminManageCampus />} />
           <Route path="profile" element={<Profile />} />
         </Route>
 
@@ -148,18 +171,26 @@ export default function App() {
         >
           <Route index element={<Navigate to="/teacher/dashboard" replace />} />
           <Route path="dashboard" element={<TeacherDashboard />} />
-          <Route path="modules" element={<TeacherModules />} />
-          <Route path="modules/:id" element={<SharedModuleDetail />} />
+          <Route path="my-classes" element={<TeacherModules />} />
+          <Route path="my-classes/:id" element={<SharedModuleDetail />} />
           <Route path="student-register" element={<TeacherStudentRegister />} />
-          <Route path="students" element={<TeacherStudents />} />
-          <Route path="students/:id" element={<SharedStudentDetail />} />
           <Route path="attendance" element={<TeacherAttendance />} />
-          <Route path="marks" element={<TeacherMarksManagement />} />
-          <Route path="analysis" element={<TeacherAnalysis />} />
-          <Route path="parents" element={<TeacherParents />} />
+          <Route path="enter-marks" element={<TeacherMarksManagement />} />
+          <Route path="student-performance" element={<TeacherStudents />} />
+          <Route path="student-performance/:id" element={<SharedStudentDetail />} />
+          <Route path="early-warnings" element={<TeacherAnalysis />} />
+          <Route path="parent-communication" element={<TeacherParents />} />
           <Route path="reports" element={<TeacherReports />} />
           <Route path="announcements" element={<TeacherAnnouncements />} />
           <Route path="profile" element={<Profile />} />
+          {/* Legacy URL redirects to canonical sidebar paths */}
+          <Route path="modules" element={<LegacyTeacherRedirect to="/teacher/my-classes" />} />
+          <Route path="modules/:id" element={<LegacyTeacherRedirect to="/teacher/my-classes" />} />
+          <Route path="marks" element={<LegacyTeacherRedirect to="/teacher/enter-marks" />} />
+          <Route path="students" element={<LegacyTeacherRedirect to="/teacher/student-performance" />} />
+          <Route path="students/:id" element={<LegacyTeacherRedirect to="/teacher/student-performance" />} />
+          <Route path="analysis" element={<LegacyTeacherRedirect to="/teacher/early-warnings" />} />
+          <Route path="parents" element={<LegacyTeacherRedirect to="/teacher/parent-communication" />} />
         </Route>
 
         <Route path="*" element={<Navigate to="/" replace />} />

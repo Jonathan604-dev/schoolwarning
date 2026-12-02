@@ -298,7 +298,7 @@ export default function Dashboard() {
           </div>
           <div className="mt-3 flex justify-end">
             <Link
-              to="/teacher/modules"
+              to="/teacher/my-classes"
               className="inline-flex items-center gap-1 text-xs font-bold text-primary hover:underline"
             >
               View Classes <ArrowRight className="h-3.5 w-3.5" />
@@ -320,7 +320,7 @@ export default function Dashboard() {
           </div>
           <div className="mt-3 flex justify-end">
             <Link
-              to="/teacher/students"
+              to="/teacher/student-performance"
               className="inline-flex items-center gap-1 text-xs font-bold text-primary hover:underline"
             >
               View Students <ArrowRight className="h-3.5 w-3.5" />
@@ -371,7 +371,7 @@ export default function Dashboard() {
           </div>
           <div className="mt-3 flex justify-end">
             <Link
-              to="/teacher/analysis"
+              to="/teacher/early-warnings"
               className="inline-flex items-center gap-1 text-xs font-bold text-primary hover:underline"
             >
               View Alerts <ArrowRight className="h-3.5 w-3.5" />
@@ -461,7 +461,7 @@ export default function Dashboard() {
               <AlertTriangle className="h-4.5 w-4.5" /> Early-Warning Alerts
             </div>
             <Link
-              to="/teacher/analysis"
+              to="/teacher/early-warnings"
               className="inline-flex items-center gap-1 rounded-md bg-white/15 hover:bg-white/25 px-2.5 py-1 text-xs font-semibold transition-colors"
             >
               View All <ArrowRight className="h-3.5 w-3.5" />
@@ -491,7 +491,7 @@ export default function Dashboard() {
                     <tr key={st.id} className="hover:bg-accent/20 transition-colors">
                       <td className="px-4 py-3 font-semibold text-muted-foreground">{idx + 1}</td>
                       <td className="px-4 py-3 font-bold">
-                        <Link to={`/teacher/students/${st.id}`} className="text-foreground hover:text-primary hover:underline">
+                        <Link to={`/teacher/student-performance/${st.id}`} className="text-foreground hover:text-primary hover:underline">
                           {st.name}
                         </Link>
                       </td>
@@ -562,7 +562,7 @@ export default function Dashboard() {
                     <tr key={s.id} className="hover:bg-accent/20">
                       <td className="px-3.5 py-2.5 text-muted-foreground font-semibold">{idx + 1}</td>
                       <td className="px-3.5 py-2.5 font-bold">
-                        <Link to={`/teacher/students/${s.id}`} className="text-foreground hover:text-primary hover:underline">
+                        <Link to={`/teacher/student-performance/${s.id}`} className="text-foreground hover:text-primary hover:underline">
                           {s.name}
                         </Link>
                       </td>
@@ -588,7 +588,7 @@ export default function Dashboard() {
 
           <div className="border-t border-border px-4 py-2.5 flex justify-end">
             <Link
-              to="/teacher/students"
+              to="/teacher/student-performance"
               className="inline-flex items-center gap-1 text-xs font-bold text-primary hover:underline"
             >
               View Details <ArrowRight className="h-3.5 w-3.5" />
@@ -641,9 +641,9 @@ export default function Dashboard() {
           <div className="p-4 grid grid-cols-2 gap-3 flex-1 items-center">
             {[
               { label: "Record Attendance", to: "/teacher/attendance", icon: CalendarCheck },
-              { label: "Enter Marks", to: "/teacher/marks", icon: PenSquare },
+              { label: "Enter Marks", to: "/teacher/enter-marks", icon: PenSquare },
               { label: "View Reports", to: "/teacher/reports", icon: BarChart3 },
-              { label: "Contact Parents", to: "/teacher/parents", icon: MessageSquare },
+              { label: "Contact Parents", to: "/teacher/parent-communication", icon: MessageSquare },
             ].map((act) => {
               const Icon = act.icon;
               return (

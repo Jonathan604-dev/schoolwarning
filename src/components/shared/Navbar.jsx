@@ -48,41 +48,49 @@ export default function Navbar({ subtitle, onOpenMobile }) {
 
     if (user.role === ROLES.SUPER_ADMIN) {
       return [
-        { id: "p1", name: "System Overview", type: "Platform Page", desc: "Platform health, uptime & operations summary", path: "/superadmin/dashboard" },
-        { id: "p2", name: "User Accounts (School Admins & Teachers)", type: "Platform Page", desc: "Create, activate/deactivate & reset passwords", path: "/superadmin/admins" },
-        { id: "p3", name: "Roles & Permissions Matrix", type: "Platform Page", desc: "Assign role permissions & access control", path: "/superadmin/roles" },
-        { id: "p4", name: "SMS, Email & System Settings", type: "Platform Page", desc: "Gateway config, security & warning thresholds", path: "/superadmin/settings" },
-        { id: "p5", name: "Audit & Activity Logs", type: "Platform Page", desc: "Security trail, logins & account events", path: "/superadmin/logs" },
-        { id: "p6", name: "System Announcements", type: "Platform Page", desc: "Platform-wide administrative broadcasts", path: "/superadmin/announcements" },
-        { id: "p7", name: "System Operations Reports", type: "Platform Page", desc: "Export audit trail & user compliance reports", path: "/superadmin/reports" },
+        { id: "p1", name: "Dashboard", type: "System Admin Page", desc: "Platform health, uptime & operations summary", path: "/superadmin/dashboard" },
+        { id: "p2", name: "User Management", type: "System Admin Page", desc: "Create, activate/deactivate & reset passwords", path: "/superadmin/user-management" },
+        { id: "p3", name: "School Settings", type: "System Admin Page", desc: "Configure school parameters & warning limits", path: "/superadmin/school-settings" },
+        { id: "p4", name: "SMS & Email Settings", type: "System Admin Page", desc: "Gateway config & notification relays", path: "/superadmin/sms-email-settings" },
+        { id: "p5", name: "System Logs", type: "System Admin Page", desc: "Security trail, logins & account events", path: "/superadmin/system-logs" },
+        { id: "p6", name: "Reports", type: "System Admin Page", desc: "Export audit trail & user compliance reports", path: "/superadmin/reports" },
+        { id: "p7", name: "Security", type: "System Admin Page", desc: "Assign role permissions & access control", path: "/superadmin/security" },
+        { id: "p8", name: "Help & Support", type: "System Admin Page", desc: "Platform diagnostics & contact support desk", path: "/superadmin/help-support" },
+        { id: "p9", name: "Announcements", type: "System Admin Page", desc: "Broadcast platform-wide bulletins", path: "/superadmin/announcements" },
       ];
     }
 
     if (user.role === ROLES.CAMPUS_ADMIN) {
       return [
-        { id: "p1", name: "School Dashboard", type: "School Page", desc: "Overall attendance, marks & early warnings", path: "/admin/dashboard" },
-        { id: "p2", name: "Students Registry", type: "School Page", desc: "Register & manage enrolled students", path: "/admin/students" },
-        { id: "p3", name: "Parents & Guardians", type: "School Page", desc: "Register parents, link children & track engagement", path: "/admin/parents" },
-        { id: "p4", name: "Teachers Directory", type: "School Page", desc: "Manage teachers & class assignments", path: "/admin/teachers" },
-        { id: "p5", name: "Classes & Subjects", type: "School Page", desc: "Create classes/subjects & assign teachers", path: "/admin/modules" },
-        { id: "p6", name: "School Attendance Monitor", type: "School Page", desc: "Track absenteeism & repeated absences", path: "/admin/attendance" },
-        { id: "p7", name: "Early Warnings & Follow-Ups", type: "School Page", desc: "Review warning levels & teacher follow-ups", path: "/admin/analysis" },
-        { id: "p8", name: "School Announcements", type: "School Page", desc: "Approve & publish school-wide bulletins", path: "/admin/announcements" },
-        { id: "p9", name: "School Reports & Statistics", type: "School Page", desc: "Generate school-wide reports", path: "/admin/reports" },
-        { id: "p10", name: "Thresholds & School Setup", type: "School Page", desc: "Configure attendance & academic warning limits", path: "/admin/campus" },
+        { id: "p1", name: "Dashboard", type: "Head Teacher Page", desc: "Overall attendance, marks & early warnings", path: "/admin/dashboard" },
+        { id: "p2", name: "Students", type: "Head Teacher Page", desc: "Register & manage enrolled students", path: "/admin/students" },
+        { id: "p3", name: "Parents", type: "Head Teacher Page", desc: "Register parents, link children & track engagement", path: "/admin/parents" },
+        { id: "p4", name: "Teachers", type: "Head Teacher Page", desc: "Manage teachers & class assignments", path: "/admin/teachers" },
+        { id: "p5", name: "Classes", type: "Head Teacher Page", desc: "Create classes and assign teachers", path: "/admin/classes" },
+        { id: "p6", name: "Subjects", type: "Head Teacher Page", desc: "Manage curriculum subjects", path: "/admin/subjects" },
+        { id: "p7", name: "Attendance", type: "Head Teacher Page", desc: "Track absenteeism & repeated absences", path: "/admin/attendance" },
+        { id: "p8", name: "Academic Performance", type: "Head Teacher Page", desc: "Monitor marks, CAT & Exam averages", path: "/admin/academic-performance" },
+        { id: "p9", name: "Early Warnings", type: "Head Teacher Page", desc: "Review warning levels & risk incidents", path: "/admin/early-warnings" },
+        { id: "p10", name: "Interventions", type: "Head Teacher Page", desc: "Manage student follow-ups & support logs", path: "/admin/interventions" },
+        { id: "p11", name: "SMS Notifications", type: "Head Teacher Page", desc: "Send parent SMS & communication notices", path: "/admin/sms-notifications" },
+        { id: "p12", name: "Announcements", type: "Head Teacher Page", desc: "Approve & publish school-wide bulletins", path: "/admin/announcements" },
+        { id: "p13", name: "Reports & Analytics", type: "Head Teacher Page", desc: "Generate school-wide reports", path: "/admin/reports-analytics" },
+        { id: "p14", name: "Settings", type: "Head Teacher Page", desc: "Configure attendance & academic warning limits", path: "/admin/settings" },
       ];
     }
 
     if (user.role === ROLES.TEACHER) {
       return [
-        { id: "tp1", name: "Teacher Dashboard", type: "Teacher Page", desc: "Assigned classes, warnings & follow-ups", path: "/teacher/dashboard" },
-        { id: "tp2", name: "Assigned Classes & Subjects", type: "Teacher Page", desc: "View assigned classes and subjects", path: "/teacher/modules" },
-        { id: "tp3", name: "Assigned Students Roster", type: "Teacher Page", desc: "Monitor academic progress & support", path: "/teacher/students" },
-        { id: "tp4", name: "Daily Attendance & History", type: "Teacher Page", desc: "Mark Present/Absent/Late/Excused & view history", path: "/teacher/attendance" },
-        { id: "tp5", name: "Marks & Progress Entry", type: "Teacher Page", desc: "Enter CAT and Examination marks", path: "/teacher/marks" },
-        { id: "tp6", name: "Warnings & Follow-Ups", type: "Teacher Page", desc: "Review warnings before parent SMS & log actions", path: "/teacher/analysis" },
-        { id: "tp7", name: "Parent Communication", type: "Teacher Page", desc: "Respond to feedback, log calls & meetings", path: "/teacher/parents" },
-        { id: "tp8", name: "Class & Subject Reports", type: "Teacher Page", desc: "Export PDF/CSV for assigned classes", path: "/teacher/reports" },
+        { id: "tp1", name: "Dashboard", type: "Teacher Page", desc: "Assigned classes, warnings & follow-ups", path: "/teacher/dashboard" },
+        { id: "tp2", name: "My Classes", type: "Teacher Page", desc: "View assigned classes and subjects", path: "/teacher/my-classes" },
+        { id: "tp3", name: "Student Register", type: "Teacher Page", desc: "Register new students with parent contacts & residence", path: "/teacher/student-register" },
+        { id: "tp4", name: "Attendance", type: "Teacher Page", desc: "Mark Present/Absent/Late/Excused & view history", path: "/teacher/attendance" },
+        { id: "tp5", name: "Enter Marks", type: "Teacher Page", desc: "Enter CAT and Examination marks", path: "/teacher/enter-marks" },
+        { id: "tp6", name: "Student Performance", type: "Teacher Page", desc: "Monitor academic progress & class rosters", path: "/teacher/student-performance" },
+        { id: "tp7", name: "Early Warnings", type: "Teacher Page", desc: "Review warnings before parent SMS & log actions", path: "/teacher/early-warnings" },
+        { id: "tp8", name: "Parent Communication", type: "Teacher Page", desc: "Respond to feedback, log calls & meetings", path: "/teacher/parent-communication" },
+        { id: "tp9", name: "Reports", type: "Teacher Page", desc: "Export PDF/CSV for assigned classes", path: "/teacher/reports" },
+        { id: "tp10", name: "Announcements", type: "Teacher Page", desc: "View school announcements", path: "/teacher/announcements" },
       ];
     }
 

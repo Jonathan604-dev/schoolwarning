@@ -576,7 +576,7 @@ export default function Attendance() {
                       return (
                         <tr key={s.id} className="hover:bg-accent/20">
                           <td className="px-4 py-3">
-                            <Link to={`/teacher/students/${s.id}`} className="font-semibold text-foreground hover:text-primary hover:underline">
+                            <Link to={`/teacher/student-performance/${s.id}`} className="font-semibold text-foreground hover:text-primary hover:underline">
                               {s.name}
                             </Link>
                             <div className="text-[11px] text-muted-foreground">

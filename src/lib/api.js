@@ -25,21 +25,19 @@ async function request(endpoint, options = {}) {
   let response;
   try {
     response = await fetch(`${BASE_URL}${endpoint}`, config);
+    if (BASE_URL === "/api" && response.status >= 502) {
+      response = await fetch(`http://localhost:5000/api${endpoint}`, config);
+    }
   } catch (networkErr) {
-    // Retry via relative /api proxy if a direct cross-port call was blocked or unreachable
-    if (BASE_URL !== "/api") {
-      try {
-        response = await fetch(`/api${endpoint}`, config);
-      } catch {
-        throw new Error(
-          "Cannot reach backend API server on port 5000. Please ensure `cd backend && npm run dev` is running."
-        );
-      }
-    } else {
+    const fallbackUrl =
+      BASE_URL === "/api" ? `http://localhost:5000/api${endpoint}` : `/api${endpoint}`;
+    try {
+      response = await fetch(fallbackUrl, config);
+    } catch {
       throw new Error(
-        networkErr?.message === "Failed to fetch"
+        networkErr?.message === "Failed to fetch" || !networkErr?.message
           ? "Cannot reach backend API server on port 5000. Please ensure `cd backend && npm run dev` is running."
-          : networkErr?.message || "Network error contacting API."
+          : networkErr.message
       );
     }
   }
@@ -142,11 +140,14 @@ export const studentAPI = {
 };
 
 export const analyticsAPI = {
-  getDashboard: async () => {
-    return request("/analytics/dashboard");
+  getPublicStats: async () => {
+    return request("/analytics/public-stats");
   },
-  getSuperAdminDashboard: async () => {
-    return request("/analytics/superadmin-dashboard");
+  getDashboard: async (period = "term") => {
+    return request(`/analytics/dashboard?period=${encodeURIComponent(period)}`);
+  },
+  getSuperAdminDashboard: async (period = "term") => {
+    return request(`/analytics/superadmin-dashboard?period=${encodeURIComponent(period)}`);
   },
   getTeacherDashboard: async (period = "month") => {
     return request(`/analytics/teacher-dashboard?period=${encodeURIComponent(period)}`);

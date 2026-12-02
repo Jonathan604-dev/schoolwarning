@@ -5,6 +5,34 @@ import { query } from "../config/db.js";
 const router = express.Router();
 
 /**
+ * @desc    Public real-time school summary metrics for landing page
+ * @route   GET /api/analytics/public-stats
+ * @access  Public
+ */
+router.get("/public-stats", async (_req, res, next) => {
+  try {
+    const [stuRes, teachRes, parRes, modRes] = await Promise.all([
+      query("SELECT COUNT(*)::integer AS total, COALESCE(AVG(attendance), 0)::numeric(5,1) AS avg_att FROM students"),
+      query("SELECT COUNT(*)::integer AS total FROM users WHERE role = 'TEACHER'"),
+      query("SELECT COUNT(*)::integer AS total FROM parents").catch(() => ({ rows: [{ total: 0 }] })),
+      query("SELECT COUNT(*)::integer AS total FROM modules"),
+    ]);
+    return res.status(200).json({
+      success: true,
+      stats: {
+        totalStudents: stuRes.rows[0]?.total ?? 0,
+        totalTeachers: teachRes.rows[0]?.total ?? 0,
+        totalParents: parRes.rows[0]?.total ?? 0,
+        totalClasses: modRes.rows[0]?.total ?? 0,
+        attendanceRate: Number(stuRes.rows[0]?.avg_att ?? 0),
+      },
+    });
+  } catch (error) {
+    next(error);
+  }
+});
+
+/**
  * @desc    Get aggregated retention and risk analytics stats
  * @route   GET /api/analytics/dashboard
  * @access  Private (Teacher, Campus Admin, Super Admin)
