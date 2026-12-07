@@ -1,6 +1,7 @@
 import express from "express";
 import {
   getAllModules,
+  getModuleById,
   createModule,
   updateModule,
   deleteModule,
@@ -17,6 +18,7 @@ router.route("/")
   .post(authorize("SUPER_ADMIN", "CAMPUS_ADMIN", "TEACHER"), createModule);
 
 router.route("/:id")
+  .get(getModuleById)
   .put(authorize("SUPER_ADMIN", "CAMPUS_ADMIN", "TEACHER"), updateModule)
   .delete(authorize("SUPER_ADMIN", "CAMPUS_ADMIN", "TEACHER"), deleteModule);
 

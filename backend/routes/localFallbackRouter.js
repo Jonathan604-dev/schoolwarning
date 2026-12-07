@@ -73,6 +73,12 @@ function appendAuditLog(db, { user = "System", role = "SYSTEM", action, category
 }
 
 function collectParentContacts(student = {}, parentRecord = null) {
+  const splitValues = (val, splitter) =>
+    String(val || "")
+      .split(splitter)
+      .map((item) => item.trim())
+      .filter(Boolean);
+
   const phones = Array.from(
     new Set(
       [
@@ -84,9 +90,7 @@ function collectParentContacts(student = {}, parentRecord = null) {
         parentRecord?.motherPhone,
         parentRecord?.phone,
         ...(Array.isArray(parentRecord?.phones) ? parentRecord.phones : []),
-      ]
-        .map((p) => String(p || "").trim())
-        .filter(Boolean)
+      ].flatMap((p) => splitValues(p, /[/,;]/))
     )
   );
   const emails = Array.from(
@@ -101,7 +105,8 @@ function collectParentContacts(student = {}, parentRecord = null) {
         parentRecord?.email,
         ...(Array.isArray(parentRecord?.emails) ? parentRecord.emails : []),
       ]
-        .map((e) => String(e || "").trim().toLowerCase())
+        .flatMap((e) => splitValues(e, /[,;]/))
+        .map((e) => e.toLowerCase())
         .filter((e) => e.includes("@"))
     )
   );
@@ -550,50 +555,109 @@ function generateNextRegNo(students = []) {
   return `GSN-${year}-${String(seq).padStart(3, "0")}`;
 }
 
-function buildStudentEnrollmentPayload(db, student) {
-  const enrolledModuleIds = db.enrollments
-    .filter((e) => e.studentId === student.id)
-    .map((e) => e.moduleId);
-  if (student.moduleId && !enrolledModuleIds.includes(student.moduleId)) {
-    enrolledModuleIds.push(student.moduleId);
-  }
-  const modules = db.modules.map((m) => {
-    const t = db.users.find((u) => u.id === m.createdBy || u.id === m.teacherId);
-    return { ...m, teacherName: t?.name || m.teacherName || "Class Teacher" };
+function enrichStudentDetail(db, student) {
+  const enrolledModuleIds = Array.from(
+    new Set([
+      ...(student.moduleId ? [student.moduleId] : []),
+      ...(db.enrollments || []).filter((e) => e.studentId === student.id).map((e) => e.moduleId),
+    ])
+  );
+
+  const enrichedModules = (db.modules || []).map((m) => {
+    const t = (db.users || []).find((u) => u.id === (m.teacherId || m.createdBy));
+    return {
+      ...m,
+      teacherId: t?.id || m.teacherId || m.createdBy || null,
+      teacherName: t?.name || m.teacherName || "Unassigned",
+      maxCat: Number(m.maxCat || 40),
+      maxExam: Number(m.maxExam || 60),
+    };
   });
-  const enrolledModules = modules.filter((m) => enrolledModuleIds.includes(m.id));
+
+  const enrolledModules = enrichedModules
+    .filter((m) => enrolledModuleIds.includes(m.id))
+    .map((m) => ({
+      ...m,
+      attendance: Number(student.attendance || 0),
+      attendanceRecorded: student.attendanceRecorded !== false,
+      avgGrade: Number(student.avgGrade || 0),
+      marksRecorded: student.marksRecorded !== false,
+      riskLevel: student.riskLevel || "Low",
+    }));
+
+  const primaryMod =
+    enrichedModules.find((m) => m.id === student.moduleId) || enrolledModules[0] || null;
+
   const linkedParent =
     (db.parents || []).find((p) => p.id === student.parentId || p.studentId === student.id) || null;
-  const interventions = (db.interventions || []).filter((i) => i.studentId === student.id);
-  const recentAttendance = (db.attendanceRecords || [])
+
+  const interventions = [...(db.interventions || [])]
+    .filter((i) => i.studentId === student.id)
+    .sort((a, b) => String(b.createdAt || b.date || "").localeCompare(String(a.createdAt || a.date || "")));
+
+  const allAttendanceEntries = (db.attendanceRecords || [])
     .filter((rec) => rec.attendanceMap && Object.prototype.hasOwnProperty.call(rec.attendanceMap, student.id))
-    .slice(-8)
-    .reverse()
     .map((rec) => {
       const sess = (db.sessions || []).find((x) => x.id === rec.sessionId);
-      const mod = db.modules.find((m) => m.id === rec.moduleId);
+      const mod = enrichedModules.find((m) => m.id === rec.moduleId);
       return {
         id: rec.id,
+        sessionId: rec.sessionId,
         date: sess?.date || (rec.updatedAt ? String(rec.updatedAt).slice(0, 10) : ""),
         sessionName: sess?.name || "Class Roll Call",
+        moduleId: rec.moduleId,
         moduleCode: mod?.code || "",
         moduleName: mod?.name || "Subject",
         status: rec.attendanceMap[student.id],
       };
     });
 
+  const attendanceSummary = allAttendanceEntries.reduce(
+    (acc, entry) => {
+      const st = String(entry.status || "").toLowerCase();
+      acc.totalSessions += 1;
+      if (st === "present") acc.present += 1;
+      else if (st === "absent") acc.absent += 1;
+      else if (st === "late") acc.late += 1;
+      else if (st === "excused") acc.excused += 1;
+      return acc;
+    },
+    { totalSessions: 0, present: 0, absent: 0, late: 0, excused: 0 }
+  );
+
+  const recentAttendance = allAttendanceEntries.slice(-10).reverse();
+
   return {
     student: {
       ...student,
+      courseCode: primaryMod?.code || student.courseCode || "",
+      courseName: primaryMod?.name || student.courseName || "",
+      teacherId: primaryMod?.teacherId || student.teacherId || null,
+      teacherName: primaryMod?.teacherName || student.teacherName || "Unassigned",
+      maxCat: primaryMod?.maxCat ?? 40,
+      maxExam: primaryMod?.maxExam ?? 60,
       parentName: student.parentName || linkedParent?.name || null,
       parentPhone: student.parentPhone || linkedParent?.phone || null,
+      parentEmail: student.parentEmail || linkedParent?.email || null,
+      fatherName: student.fatherName || linkedParent?.fatherName || "",
+      fatherPhone: student.fatherPhone || linkedParent?.fatherPhone || "",
+      fatherEmail: student.fatherEmail || linkedParent?.fatherEmail || "",
+      motherName: student.motherName || linkedParent?.motherName || "",
+      motherPhone: student.motherPhone || linkedParent?.motherPhone || "",
+      motherEmail: student.motherEmail || linkedParent?.motherEmail || "",
+      enrolledModuleIds,
       enrolledModules,
       interventions,
       recentAttendance,
+      attendanceSummary,
     },
-    modules,
+    modules: enrichedModules,
     enrolledModuleIds,
   };
+}
+
+function buildStudentEnrollmentPayload(db, student) {
+  return enrichStudentDetail(db, student);
 }
 
 function readDb() {
@@ -2216,24 +2280,107 @@ export function createLocalFallbackRouter() {
         message: "Access denied: This class/subject is outside your assigned responsibilities.",
       });
     }
-    const enrolledIds = db.enrollments.filter((e) => e.moduleId === mod.id).map((e) => e.studentId);
-    const enrolledStudents = db.students.filter((s) => enrolledIds.includes(s.id) || s.moduleId === mod.id);
-    const assignedTeacher = db.users.find((u) => u.id === (mod.teacherId || mod.createdBy));
+    const enrolledIds = (db.enrollments || []).filter((e) => e.moduleId === mod.id).map((e) => e.studentId);
+    const enrolledStudents = [...db.students]
+      .filter((s) => enrolledIds.includes(s.id) || s.moduleId === mod.id)
+      .sort((a, b) => String(a.name || "").localeCompare(String(b.name || "")));
+    const enrolledStudentIdSet = new Set(enrolledStudents.map((s) => s.id));
+    const assignedTeacher = (db.users || []).find((u) => u.id === (mod.teacherId || mod.createdBy));
+
+    const attRecordedStudents = enrolledStudents.filter((s) => s.attendanceRecorded !== false);
+    const marksRecordedStudents = enrolledStudents.filter((s) => s.marksRecorded !== false);
+
+    const riskDistribution = {
+      high: enrolledStudents.filter((s) => s.riskLevel === "High").length,
+      medium: enrolledStudents.filter((s) => s.riskLevel === "Medium").length,
+      low: enrolledStudents.filter((s) => s.riskLevel !== "High" && s.riskLevel !== "Medium").length,
+    };
+
+    const genderBreakdown = enrolledStudents.reduce(
+      (acc, s) => {
+        const g = String(s.gender || "").trim().toLowerCase();
+        if (g === "m" || g === "male") acc.male += 1;
+        else if (g === "f" || g === "female") acc.female += 1;
+        else acc.other += 1;
+        return acc;
+      },
+      { male: 0, female: 0, other: 0 }
+    );
+
+    const recentSessions = (db.attendanceRecords || [])
+      .filter((rec) => rec.moduleId === mod.id)
+      .map((rec) => {
+        const sess = (db.sessions || []).find((x) => x.id === rec.sessionId);
+        const statuses = Object.values(rec.attendanceMap || {});
+        const present = statuses.filter((v) => String(v).toLowerCase() === "present").length;
+        const absent = statuses.filter((v) => String(v).toLowerCase() === "absent").length;
+        const late = statuses.filter((v) => String(v).toLowerCase() === "late").length;
+        const excused = statuses.filter((v) => String(v).toLowerCase() === "excused").length;
+        const total = statuses.length;
+        return {
+          id: rec.id,
+          sessionId: rec.sessionId,
+          date: sess?.date || (rec.updatedAt ? String(rec.updatedAt).slice(0, 10) : ""),
+          sessionName: sess?.name || "Class Roll Call",
+          present,
+          absent,
+          late,
+          excused,
+          total,
+          attendanceRate: total ? Number((((present + late) / total) * 100).toFixed(1)) : 0,
+        };
+      })
+      .slice(-8)
+      .reverse();
+
+    const recentInterventions = [...(db.interventions || [])]
+      .filter((i) => enrolledStudentIdSet.has(i.studentId))
+      .sort((a, b) => String(b.createdAt || b.date || "").localeCompare(String(a.createdAt || a.date || "")))
+      .slice(0, 8);
+
+    const enrichedStudents = enrolledStudents.map((s) => {
+      const linkedParent =
+        (db.parents || []).find((p) => p.id === s.parentId || p.studentId === s.id) || null;
+      return {
+        ...s,
+        parentPhone:
+          s.fatherPhone || s.motherPhone || s.parentPhone || linkedParent?.phone || "",
+      };
+    });
+
     return res.status(200).json({
       success: true,
       module: {
         ...mod,
         teacherId: assignedTeacher?.id || mod.teacherId || mod.createdBy || null,
         teacherName: assignedTeacher?.name || mod.teacherName || "Unassigned",
+        teacherEmail: assignedTeacher?.email || null,
+        teacherPhone: assignedTeacher?.phone || null,
         enrolled: enrolledStudents.length,
-        avgAttendance: enrolledStudents.length
-          ? Number((enrolledStudents.reduce((a, s) => a + Number(s.attendance || 0), 0) / enrolledStudents.length).toFixed(1))
+        attendanceRecordedCount: attRecordedStudents.length,
+        marksRecordedCount: marksRecordedStudents.length,
+        avgAttendance: attRecordedStudents.length
+          ? Number(
+              (
+                attRecordedStudents.reduce((a, s) => a + Number(s.attendance || 0), 0) /
+                attRecordedStudents.length
+              ).toFixed(1)
+            )
           : 0,
-        avgGrade: enrolledStudents.length
-          ? Number((enrolledStudents.reduce((a, s) => a + s.avgGrade, 0) / enrolledStudents.length).toFixed(1))
+        avgGrade: marksRecordedStudents.length
+          ? Number(
+              (
+                marksRecordedStudents.reduce((a, s) => a + Number(s.avgGrade || 0), 0) /
+                marksRecordedStudents.length
+              ).toFixed(1)
+            )
           : 0,
-        atRisk: enrolledStudents.filter((s) => s.riskLevel === "High").length,
-        students: enrolledStudents,
+        atRisk: riskDistribution.high,
+        riskDistribution,
+        genderBreakdown,
+        recentSessions,
+        recentInterventions,
+        students: enrichedStudents,
       },
     });
   });
@@ -2438,15 +2585,10 @@ export function createLocalFallbackRouter() {
         message: "Access denied: Student is outside your assigned classes/subjects.",
       });
     }
-    const mod = db.modules.find((m) => m.id === s.moduleId);
+    const enriched = enrichStudentDetail(db, s);
     return res.status(200).json({
       success: true,
-      student: {
-        ...s,
-        courseCode: mod?.code,
-        courseName: mod?.name,
-        interventions: db.interventions.filter((i) => i.studentId === s.id),
-      },
+      student: enriched.student,
     });
   });
   router.post("/students", protect, async (req, res) => {
@@ -2628,37 +2770,104 @@ export function createLocalFallbackRouter() {
       });
     }
     const prevRisk = s.riskLevel;
+    const metricsChanged =
+      req.body.cat !== undefined ||
+      req.body.exam !== undefined ||
+      req.body.avgGrade !== undefined ||
+      req.body.attendance !== undefined;
     Object.assign(s, req.body);
+
     if (req.body.cat !== undefined || req.body.exam !== undefined || req.body.avgGrade !== undefined) {
       s.marksRecorded = true;
     }
     if (req.body.attendance !== undefined) {
       s.attendanceRecorded = true;
     }
-    const r = await calculateStudentRisk(s.attendance, s.avgGrade, { disciplineScore: s.disciplineScore, feesPaidPercent: s.feesPaidPercent });
-    s.riskLevel = r.riskLevel;
-    s.confidenceScore = r.confidenceScore;
-    s.aiDescription = r.analysis.description;
-    s.aiRecommendations = r.analysis.recommendations;
 
-    const cfg = { ...DEFAULT_SYSTEM_SETTINGS, ...(db.systemSettings || {}) };
+    // Keep combined parent fields and linked parent record in sync when parent details are edited
+    const hasParentEdit = [
+      "fatherName",
+      "motherName",
+      "fatherPhone",
+      "motherPhone",
+      "fatherEmail",
+      "motherEmail",
+      "parentName",
+      "parentPhone",
+      "parentEmail",
+    ].some((k) => req.body[k] !== undefined);
+    if (hasParentEdit) {
+      const fName = String(s.fatherName || "").trim();
+      const mName = String(s.motherName || "").trim();
+      const fPhone = String(s.fatherPhone || "").trim();
+      const mPhone = String(s.motherPhone || "").trim();
+      const fEmail = String(s.fatherEmail || "").trim();
+      const mEmail = String(s.motherEmail || "").trim();
+      s.parentPhones = Array.from(new Set([fPhone, mPhone, String(req.body.parentPhone || "").trim()].filter(Boolean)));
+      s.parentEmails = Array.from(
+        new Set([fEmail, mEmail, String(req.body.parentEmail || "").trim()].map((e) => e.toLowerCase()).filter((e) => e.includes("@")))
+      );
+      if (req.body.parentName === undefined) {
+        s.parentName = [fName, mName].filter(Boolean).join(" & ") || s.parentName || null;
+      }
+      s.parentPhone = s.parentPhones.join(" / ") || s.parentPhone || "";
+      s.parentEmail = s.parentEmails.join(", ") || s.parentEmail || "";
+      const linkedParent = (db.parents || []).find((p) => p.id === s.parentId || p.studentId === s.id);
+      if (linkedParent) {
+        linkedParent.name = s.parentName || linkedParent.name;
+        linkedParent.fatherName = fName || null;
+        linkedParent.motherName = mName || null;
+        linkedParent.fatherPhone = fPhone || null;
+        linkedParent.motherPhone = mPhone || null;
+        linkedParent.fatherEmail = fEmail || null;
+        linkedParent.motherEmail = mEmail || null;
+        linkedParent.phones = s.parentPhones;
+        linkedParent.emails = s.parentEmails;
+        linkedParent.phone = s.parentPhone;
+        linkedParent.email = s.parentEmail;
+      }
+    }
+
     if (
-      cfg.autoWarningSms !== false &&
-      (s.riskLevel === "High" || (s.riskLevel === "Medium" && prevRisk === "Low"))
+      ["village", "cell", "sector", "district"].some((k) => req.body[k] !== undefined)
     ) {
-      await dispatchParentIssueAlerts(db, {
-        student: s,
-        subject: `Academic / Performance Alert (${s.riskLevel} Risk)`,
-        message: `Academic assessment update for ${s.name}: Current Attendance ${s.attendance}%, Average Marks ${s.avgGrade}%. ${r.analysis.description}`,
-        actorName: req.user?.name || "Class Teacher",
-        actorRole: req.user?.role || "TEACHER",
-        ipAddress: req.ip || "127.0.0.1",
+      s.address = [s.village, s.cell, s.sector, s.district]
+        .map((x) => String(x || "").trim())
+        .filter(Boolean)
+        .join(", ");
+    }
+
+    if (metricsChanged || s.attendanceRecorded !== false || s.marksRecorded !== false) {
+      const r = await calculateStudentRisk(s.attendance, s.avgGrade, {
+        disciplineScore: s.disciplineScore,
+        feesPaidPercent: s.feesPaidPercent,
       });
+      s.riskLevel = r.riskLevel;
+      s.confidenceScore = r.confidenceScore;
+      s.aiDescription = r.analysis.description;
+      s.aiRecommendations = r.analysis.recommendations;
+
+      const cfg = { ...DEFAULT_SYSTEM_SETTINGS, ...(db.systemSettings || {}) };
+      if (
+        metricsChanged &&
+        cfg.autoWarningSms !== false &&
+        (s.riskLevel === "High" || (s.riskLevel === "Medium" && prevRisk === "Low"))
+      ) {
+        await dispatchParentIssueAlerts(db, {
+          student: s,
+          subject: `Academic / Performance Alert (${s.riskLevel} Risk)`,
+          message: `Academic assessment update for ${s.name}: Current Attendance ${s.attendance}%, Average Marks ${s.avgGrade}%. ${r.analysis.description}`,
+          actorName: req.user?.name || "Class Teacher",
+          actorRole: req.user?.role || "TEACHER",
+          ipAddress: req.ip || "127.0.0.1",
+        });
+      }
     }
 
     writeDb(db);
     emitChange(req, "student_change", { id: s.id });
-    return res.status(200).json({ success: true, student: s });
+    if (hasParentEdit) emitChange(req, "parent_change", { studentId: s.id });
+    return res.status(200).json({ success: true, student: enrichStudentDetail(db, s).student });
   });
   router.delete("/students/:id", protect, (req, res) => {
     const db = readDb();
@@ -2676,8 +2885,10 @@ export function createLocalFallbackRouter() {
     if (req.user?.role === "TEACHER" && !canTeacherAccessStudent(db, req.user, s.id)) {
       return res.status(403).json({ success: false, message: "Access denied: Unassigned student." });
     }
-    s.disciplineScore = Number(req.body.disciplineScore ?? s.disciplineScore);
-    s.feesPaidPercent = Number(req.body.feesPaidPercent ?? s.feesPaidPercent);
+    const nextDiscipline = Number(req.body?.disciplineScore ?? s.disciplineScore ?? 100);
+    const nextFees = Number(req.body?.feesPaidPercent ?? s.feesPaidPercent ?? 100);
+    s.disciplineScore = Number.isFinite(nextDiscipline) ? nextDiscipline : 100;
+    s.feesPaidPercent = Number.isFinite(nextFees) ? nextFees : 100;
     const r = await calculateStudentRisk(s.attendance, s.avgGrade, {
       disciplineScore: s.disciplineScore,
       feesPaidPercent: s.feesPaidPercent,
@@ -2689,7 +2900,11 @@ export function createLocalFallbackRouter() {
     s.aiRecommendations = r.analysis.recommendations;
     writeDb(db);
     emitChange(req, "student_change", { id: s.id });
-    return res.status(200).json({ success: true, message: "Early-warning indicators recalculated.", student: s });
+    return res.status(200).json({
+      success: true,
+      message: "Early-warning indicators recalculated.",
+      student: enrichStudentDetail(db, s).student,
+    });
   });
   router.post("/students/:id/review-warning", protect, async (req, res) => {
     const db = readDb();
@@ -2953,56 +3168,72 @@ export function createLocalFallbackRouter() {
     attendanceListCache.set(cacheKey, { ts: Date.now(), payload });
     return res.status(200).json(payload);
   });
-  const saveOrUpdateAttendance = async (req, res) => {
-    const db = readDb();
-    const { moduleId, sessionId, attendanceMap = {}, note = "" } = req.body || {};
-    if (req.user?.role === "TEACHER" && !canTeacherAccessModule(db, req.user, moduleId)) {
-      return res.status(403).json({
-        success: false,
-        message: "Access denied: Cannot modify attendance outside your assigned classes/subjects.",
-      });
-    }
-    if (!Array.isArray(db.attendanceRecords)) db.attendanceRecords = [];
-    const existingIdx = db.attendanceRecords.findIndex(
-      (r) => r.moduleId === moduleId && r.sessionId === sessionId
-    );
-    const isUpdate = existingIdx >= 0;
-    const entry = {
-      id: isUpdate ? db.attendanceRecords[existingIdx].id : `att-${Date.now()}`,
-      moduleId,
-      sessionId,
-      attendanceMap,
-      note,
-      updatedBy: req.user?.name || "Teacher",
-      updatedAt: new Date().toISOString(),
-    };
-    if (isUpdate) {
-      db.attendanceRecords[existingIdx] = entry;
-    } else {
-      db.attendanceRecords.unshift(entry);
-    }
+  const getIsoWeekKey = (dateStr) => {
+    const parts = String(dateStr || "").split("-").map(Number);
+    if (parts.length !== 3 || parts.some((n) => !Number.isFinite(n))) return "unknown-week";
+    const dt = new Date(Date.UTC(parts[0], parts[1] - 1, parts[2]));
+    const dow = dt.getUTCDay();
+    const mondayOffset = dow === 0 ? -6 : 1 - dow;
+    dt.setUTCDate(dt.getUTCDate() + mondayOffset);
+    return dt.toISOString().slice(0, 10);
+  };
 
-    // Recompute student attendance % and repeated absences across saved registers
-    const modSessions = db.sessions.filter((s) => s.moduleId === moduleId).map((s) => s.id);
+  const recomputeModuleAttendance = async (
+    db,
+    moduleId,
+    {
+      newlyAbsentDatesByStudent = new Map(),
+      actorName = "Class Teacher",
+      actorRole = "TEACHER",
+      ipAddress = "127.0.0.1",
+    } = {}
+  ) => {
+    const modSessions = (db.sessions || []).filter((s) => s.moduleId === moduleId).map((s) => s.id);
+    const modRecords = (db.attendanceRecords || []).filter(
+      (r) => r.moduleId === moduleId && modSessions.includes(r.sessionId)
+    );
+    const sessionById = new Map((db.sessions || []).map((s) => [s.id, s]));
+    const cfg = { ...DEFAULT_SYSTEM_SETTINGS, ...(db.systemSettings || {}) };
+    const modObj = (db.modules || []).find((m) => m.id === moduleId);
+    if (!Array.isArray(db.interventions)) db.interventions = [];
+
     let alertsTriggered = 0;
+    let summonsTriggered = 0;
+    const notifiedStudents = [];
+
     for (const stu of db.students) {
-      if (stu.moduleId !== moduleId && !db.enrollments.some((e) => e.studentId === stu.id && e.moduleId === moduleId)) {
+      if (
+        stu.moduleId !== moduleId &&
+        !db.enrollments.some((e) => e.studentId === stu.id && e.moduleId === moduleId)
+      ) {
         continue;
       }
-      if (!attendanceMap[stu.id]) continue;
+
       let weighted = 0;
       let count = 0;
       let absentCount = 0;
-      db.attendanceRecords
-        .filter((r) => r.moduleId === moduleId && modSessions.includes(r.sessionId))
-        .forEach((r) => {
-          const st = r.attendanceMap?.[stu.id];
-          if (!st) return;
-          count++;
-          if (st === "present" || st === "excused") weighted += 1;
-          else if (st === "late") weighted += 0.75;
-          else if (st === "absent") absentCount++;
-        });
+
+      modRecords.forEach((r) => {
+        const st = r.attendanceMap?.[stu.id];
+        if (!st) return;
+        count++;
+        if (st === "present" || st === "excused") weighted += 1;
+        else if (st === "late") weighted += 0.75;
+        else if (st === "absent") absentCount++;
+      });
+
+      // Collect all distinct absent dates per Mon-Sun week across the student's attendance records
+      const absentDatesByWeek = new Map();
+      (db.attendanceRecords || []).forEach((rec) => {
+        if (rec.attendanceMap?.[stu.id] !== "absent") return;
+        const sess = sessionById.get(rec.sessionId);
+        const dateStr = sess?.date || (rec.updatedAt ? String(rec.updatedAt).slice(0, 10) : "");
+        if (!dateStr) return;
+        const wk = getIsoWeekKey(dateStr);
+        if (!absentDatesByWeek.has(wk)) absentDatesByWeek.set(wk, new Set());
+        absentDatesByWeek.get(wk).add(dateStr);
+      });
+
       if (count > 0) {
         stu.attendanceRecorded = true;
         stu.attendance = Math.round((weighted / count) * 100);
@@ -3016,28 +3247,160 @@ export function createLocalFallbackRouter() {
         stu.confidenceScore = risk.confidenceScore;
         stu.aiDescription = risk.analysis.description;
 
-        const cfg = { ...DEFAULT_SYSTEM_SETTINGS, ...(db.systemSettings || {}) };
-        if (
-          cfg.autoWarningSms !== false &&
-          (attendanceMap[stu.id] === "absent" || stu.attendance < Number(cfg.attendanceLimit || 80))
-        ) {
-          const modObj = db.modules.find((m) => m.id === moduleId);
+        const newlyAbsentDates = newlyAbsentDatesByStudent.get(stu.id);
+        const hasNewAbsence = Boolean(newlyAbsentDates && newlyAbsentDates.size > 0);
+        const touchedWeeks = hasNewAbsence
+          ? Array.from(newlyAbsentDates).map((d) => getIsoWeekKey(d))
+          : [];
+
+        let summonedWeekKey = null;
+        let summonedWeekDates = [];
+        for (const wk of touchedWeeks) {
+          const wkDates = absentDatesByWeek.get(wk);
+          if (wkDates && wkDates.size >= 2) {
+            summonedWeekKey = wk;
+            summonedWeekDates = Array.from(wkDates).sort();
+            break;
+          }
+        }
+
+        if (summonedWeekKey) {
           const disp = await dispatchParentIssueAlerts(db, {
             student: stu,
-            subject:
-              attendanceMap[stu.id] === "absent"
-                ? `Absence Notification (${modObj?.code || moduleId})`
-                : `Attendance Alert (${stu.attendance}%)`,
-            message: `G.S NYAGATARE attendance notice: ${stu.name} was marked "${attendanceMap[stu.id]}" in ${modObj?.name || moduleId
-              }. Current attendance rate is ${stu.attendance}% (${stu.missedDays} total absences).`,
-            actorName: req.user?.name || "Class Teacher",
-            actorRole: req.user?.role || "TEACHER",
-            ipAddress: req.ip || "127.0.0.1",
+            subject: `Urgent School Visit Request: ${stu.name} (${summonedWeekDates.length} Absences This Week)`,
+            message: `G.S. NYAGATARE URGENT NOTICE: Your child ${stu.name} has been absent for ${summonedWeekDates.length} days this week (${summonedWeekDates.join(", ")}) in ${modObj?.name || moduleId}. You are kindly requested to come to the school as soon as possible to meet the class teacher / school administration regarding your child's attendance.`,
+            actorName,
+            actorRole,
+            ipAddress,
           });
           if (disp.smsDispatched || disp.emailDispatched) alertsTriggered += 1;
+          summonsTriggered += 1;
+          notifiedStudents.push({
+            studentId: stu.id,
+            studentName: stu.name,
+            phones: disp.phones,
+            emails: disp.emails,
+            smsDispatched: disp.smsDispatched,
+            emailDispatched: disp.emailDispatched,
+            weeklySummons: true,
+            weeklyAbsences: summonedWeekDates.length,
+            weekDates: summonedWeekDates,
+          });
+
+          const alreadyLoggedSummons = db.interventions.some(
+            (i) => i.studentId === stu.id && i.weekKey === summonedWeekKey && i.type === "School Visit Request (2+ Weekly Absences)"
+          );
+          if (!alreadyLoggedSummons) {
+            db.interventions.unshift({
+              id: `int-summons-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+              studentId: stu.id,
+              studentName: stu.name,
+              teacherName: actorName,
+              weekKey: summonedWeekKey,
+              type: "School Visit Request (2+ Weekly Absences)",
+              note: `Automated SMS & Email sent asking parent/guardian to come to school after ${summonedWeekDates.length} absences in the week of ${summonedWeekKey} (${summonedWeekDates.join(", ")}).`,
+              status: disp.smsDispatched || disp.emailDispatched ? "Parent Notified" : "Pending Contact",
+              date: new Date().toISOString().slice(0, 10),
+              createdAt: new Date().toISOString(),
+            });
+          }
+        } else if (hasNewAbsence || (cfg.autoWarningSms !== false && stu.attendance < Number(cfg.attendanceLimit || 80))) {
+          const latestAbsentDate = hasNewAbsence ? Array.from(newlyAbsentDates).sort().pop() : "";
+          const disp = await dispatchParentIssueAlerts(db, {
+            student: stu,
+            subject: hasNewAbsence
+              ? `Absence Notification (${modObj?.code || moduleId})`
+              : `Attendance Alert (${stu.attendance}%)`,
+            message: hasNewAbsence
+              ? `G.S. NYAGATARE Attendance Notice: Your child ${stu.name} was marked ABSENT on ${latestAbsentDate} in ${modObj?.name || moduleId}. Current attendance rate is ${stu.attendance}% (${stu.missedDays} total absence(s)).`
+              : `G.S. NYAGATARE Attendance Alert: Your child ${stu.name} has ${stu.attendance}% attendance in ${modObj?.name || moduleId} (${stu.missedDays} total absence(s)), which is below the ${Number(cfg.attendanceLimit || 80)}% school threshold.`,
+            actorName,
+            actorRole,
+            ipAddress,
+          });
+          if (disp.smsDispatched || disp.emailDispatched) alertsTriggered += 1;
+          if (hasNewAbsence) {
+            notifiedStudents.push({
+              studentId: stu.id,
+              studentName: stu.name,
+              phones: disp.phones,
+              emails: disp.emails,
+              smsDispatched: disp.smsDispatched,
+              emailDispatched: disp.emailDispatched,
+              weeklySummons: false,
+              weeklyAbsences: touchedWeeks.length
+                ? Math.max(...touchedWeeks.map((wk) => absentDatesByWeek.get(wk)?.size || 0))
+                : 1,
+            });
+          }
         }
+      } else {
+        stu.attendanceRecorded = false;
+        stu.attendance = 0;
+        stu.missedDays = 0;
       }
     }
+    return { alertsTriggered, summonsTriggered, notifiedStudents };
+  };
+
+  const saveOrUpdateAttendance = async (req, res) => {
+    const db = readDb();
+    const { moduleId, sessionId, attendanceMap = {}, note = "" } = req.body || {};
+    if (req.user?.role === "TEACHER" && !canTeacherAccessModule(db, req.user, moduleId)) {
+      return res.status(403).json({
+        success: false,
+        message: "Access denied: Cannot modify attendance outside your assigned classes/subjects.",
+      });
+    }
+    if (!Array.isArray(db.attendanceRecords)) db.attendanceRecords = [];
+    const cleanedMap = {};
+    Object.entries(attendanceMap || {}).forEach(([stuId, st]) => {
+      if (st && ["present", "absent", "late", "excused"].includes(String(st).toLowerCase())) {
+        cleanedMap[stuId] = String(st).toLowerCase();
+      }
+    });
+
+    const existingIdx = db.attendanceRecords.findIndex(
+      (r) => r.moduleId === moduleId && r.sessionId === sessionId
+    );
+    const isUpdate = existingIdx >= 0;
+    const prevMap = isUpdate ? db.attendanceRecords[existingIdx].attendanceMap || {} : {};
+    const targetSess = (db.sessions || []).find((s) => s.id === sessionId);
+    const sessDate = targetSess?.date || new Date().toISOString().slice(0, 10);
+
+    const newlyAbsentDatesByStudent = new Map();
+    Object.entries(cleanedMap).forEach(([stuId, st]) => {
+      if (st === "absent" && (!isUpdate || prevMap[stuId] !== "absent")) {
+        if (!newlyAbsentDatesByStudent.has(stuId)) newlyAbsentDatesByStudent.set(stuId, new Set());
+        newlyAbsentDatesByStudent.get(stuId).add(sessDate);
+      }
+    });
+
+    const entry = {
+      id: isUpdate ? db.attendanceRecords[existingIdx].id : `att-${Date.now()}`,
+      moduleId,
+      sessionId,
+      attendanceMap: cleanedMap,
+      note,
+      updatedBy: req.user?.name || "Teacher",
+      updatedAt: new Date().toISOString(),
+    };
+    if (isUpdate) {
+      db.attendanceRecords[existingIdx] = entry;
+    } else {
+      db.attendanceRecords.unshift(entry);
+    }
+
+    const { alertsTriggered, summonsTriggered, notifiedStudents } = await recomputeModuleAttendance(
+      db,
+      moduleId,
+      {
+        newlyAbsentDatesByStudent,
+        actorName: req.user?.name || "Class Teacher",
+        actorRole: req.user?.role || "TEACHER",
+        ipAddress: req.ip || "127.0.0.1",
+      }
+    );
 
     appendAuditLog(db, {
       user: req.user?.name || "Teacher",
@@ -3050,15 +3413,162 @@ export function createLocalFallbackRouter() {
     writeDb(db);
     emitChange(req, "attendance_change", { moduleId, sessionId });
     emitChange(req, "student_change");
-    if (alertsTriggered > 0) emitChange(req, "parent_change");
+    if (alertsTriggered > 0 || summonsTriggered > 0) emitChange(req, "parent_change");
     return res.status(200).json({
       success: true,
       alertsTriggered,
-      message: `${isUpdate ? "Attendance record updated." : "Daily attendance register saved."}${alertsTriggered > 0 ? ` Sent ${alertsTriggered} parent SMS/Email alert(s).` : ""
-        }`,
+      summonsTriggered,
+      notifiedStudents,
+      message: `${isUpdate ? "Attendance record updated." : "Daily attendance register saved."}${alertsTriggered > 0 ? ` Sent SMS & Email alert(s) to ${alertsTriggered} parent(s).` : ""}${summonsTriggered > 0 ? ` Requested ${summonsTriggered} parent(s) to visit school (2+ absences this week).` : ""}`,
       record: entry,
     });
   };
+
+  router.delete("/attendance/sessions/:id", protect, async (req, res) => {
+    const db = readDb();
+    const sessIdx = (db.sessions || []).findIndex((s) => s.id === req.params.id);
+    if (sessIdx < 0) {
+      return res.status(404).json({ success: false, message: "Attendance session not found." });
+    }
+    const targetSess = db.sessions[sessIdx];
+    if (req.user?.role === "TEACHER" && !canTeacherAccessModule(db, req.user, targetSess.moduleId)) {
+      return res.status(403).json({ success: false, message: "Access denied: Unassigned class/subject." });
+    }
+    db.sessions.splice(sessIdx, 1);
+    db.attendanceRecords = (db.attendanceRecords || []).filter((r) => r.sessionId !== targetSess.id);
+    await recomputeModuleAttendance(db, targetSess.moduleId);
+    writeDb(db);
+    emitChange(req, "attendance_change", { moduleId: targetSess.moduleId, sessionId: targetSess.id });
+    emitChange(req, "student_change");
+    return res.status(200).json({ success: true, message: "Attendance session deleted." });
+  });
+
+  const saveMonthlyAttendance = async (req, res) => {
+    const db = readDb();
+    const { moduleId, records = [] } = req.body || {};
+    if (!moduleId || !Array.isArray(records) || records.length === 0) {
+      return res.status(400).json({ success: false, message: "Please provide moduleId and attendance records." });
+    }
+    if (req.user?.role === "TEACHER" && !canTeacherAccessModule(db, req.user, moduleId)) {
+      return res.status(403).json({
+        success: false,
+        message: "Access denied: Cannot modify attendance outside your assigned classes/subjects.",
+      });
+    }
+    if (!Array.isArray(db.sessions)) db.sessions = [];
+    if (!Array.isArray(db.attendanceRecords)) db.attendanceRecords = [];
+
+    const newlyAbsentDatesByStudent = new Map();
+    let savedSessionsCount = 0;
+
+    for (const item of records) {
+      const dateStr = String(item?.date || "").trim();
+      let targetSession = item?.sessionId
+        ? db.sessions.find((s) => s.id === item.sessionId && s.moduleId === moduleId)
+        : null;
+      if (!targetSession && dateStr) {
+        targetSession = db.sessions.find((s) => s.moduleId === moduleId && s.date === dateStr);
+      }
+      if (!targetSession) {
+        if (!dateStr) continue;
+        targetSession = {
+          id: `sess-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+          moduleId,
+          name: String(item?.sessionName || `Roll Call (${dateStr})`).trim(),
+          date: dateStr,
+          createdBy: req.user?.name || "Teacher",
+        };
+        db.sessions.push(targetSession);
+      }
+
+      const effDate = targetSession.date || dateStr || new Date().toISOString().slice(0, 10);
+      const cleanedMap = {};
+      Object.entries(item?.attendanceMap || {}).forEach(([stuId, st]) => {
+        if (st && ["present", "absent", "late", "excused"].includes(String(st).toLowerCase())) {
+          cleanedMap[stuId] = String(st).toLowerCase();
+        }
+      });
+
+      const existingIdx = db.attendanceRecords.findIndex(
+        (r) => r.moduleId === moduleId && r.sessionId === targetSession.id
+      );
+      const prevMap = existingIdx >= 0 ? db.attendanceRecords[existingIdx].attendanceMap || {} : {};
+      Object.entries(cleanedMap).forEach(([stuId, st]) => {
+        if (st === "absent" && prevMap[stuId] !== "absent") {
+          if (!newlyAbsentDatesByStudent.has(stuId)) newlyAbsentDatesByStudent.set(stuId, new Set());
+          newlyAbsentDatesByStudent.get(stuId).add(effDate);
+        }
+      });
+
+      if (Object.keys(cleanedMap).length === 0) {
+        if (existingIdx >= 0) db.attendanceRecords.splice(existingIdx, 1);
+      } else {
+        const entry = {
+          id: existingIdx >= 0 ? db.attendanceRecords[existingIdx].id : `att-${Date.now()}-${savedSessionsCount}`,
+          moduleId,
+          sessionId: targetSession.id,
+          attendanceMap: cleanedMap,
+          note: String(item?.note || "").trim(),
+          updatedBy: req.user?.name || "Teacher",
+          updatedAt: new Date().toISOString(),
+        };
+        if (existingIdx >= 0) {
+          db.attendanceRecords[existingIdx] = entry;
+        } else {
+          db.attendanceRecords.unshift(entry);
+        }
+      }
+      savedSessionsCount += 1;
+    }
+
+    const { alertsTriggered, summonsTriggered, notifiedStudents } = await recomputeModuleAttendance(
+      db,
+      moduleId,
+      {
+        newlyAbsentDatesByStudent,
+        actorName: req.user?.name || "Class Teacher",
+        actorRole: req.user?.role || "TEACHER",
+        ipAddress: req.ip || "127.0.0.1",
+      }
+    );
+    appendAuditLog(db, {
+      user: req.user?.name || "Teacher",
+      role: req.user?.role || "TEACHER",
+      action: `Saved ${savedSessionsCount} attendance day(s) for module ${moduleId}`,
+      category: "USER_MANAGEMENT",
+      severity: "info",
+      ipAddress: req.ip || "127.0.0.1",
+    });
+    writeDb(db);
+    emitChange(req, "attendance_change", { moduleId });
+    emitChange(req, "student_change");
+    if (alertsTriggered > 0 || summonsTriggered > 0) emitChange(req, "parent_change");
+
+    const updatedSessions = db.sessions.filter((s) => s.moduleId === moduleId);
+    const updatedRecords = db.attendanceRecords.filter((r) => r.moduleId === moduleId);
+    const registerMap = {};
+    updatedRecords.forEach((rec) => {
+      Object.entries(rec.attendanceMap || {}).forEach(([studentId, status]) => {
+        if (!registerMap[studentId]) registerMap[studentId] = {};
+        registerMap[studentId][rec.sessionId] = status;
+      });
+    });
+
+    return res.status(200).json({
+      success: true,
+      alertsTriggered,
+      summonsTriggered,
+      notifiedStudents,
+      savedSessionsCount,
+      message: `Saved attendance across ${savedSessionsCount} day(s).${alertsTriggered > 0 ? ` Sent SMS & Email alert(s) to ${alertsTriggered} parent(s).` : ""}${summonsTriggered > 0 ? ` Requested ${summonsTriggered} parent(s) to visit school (2+ absences this week).` : ""}`,
+      sessions: updatedSessions,
+      register: registerMap,
+      history: updatedRecords,
+    });
+  };
+  router.post("/attendance/monthly-register", protect, saveMonthlyAttendance);
+  router.put("/attendance/monthly-register", protect, saveMonthlyAttendance);
+
   router.post("/attendance/register", protect, saveOrUpdateAttendance);
   router.put("/attendance/register", protect, saveOrUpdateAttendance);
 

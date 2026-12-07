@@ -1,7 +1,7 @@
 import { query } from "../config/db.js";
 import { calculateStudentRisk } from "../services/riskAnalysisService.js";
 import { invalidateCache } from "../utils/cache.js";
-import { sendAbsenceEmail } from "../services/emailService.js";
+import { sendAbsenceEmail, sendParentIssueEmail } from "../services/emailService.js";
 
 /**
  * @desc    Get all sessions for a module
@@ -230,13 +230,39 @@ export const saveRegister = async (req, res, next) => {
         const currentStatus = attendanceMap[sId];
         const previousStatus = existingStatusMap[sId];
         if (currentStatus === "absent" && previousStatus !== "absent") {
+          const weekAbsRes = await query(
+            `SELECT COUNT(DISTINCT s.date::date)::integer AS wk_abs
+             FROM attendance_records ar
+             JOIN sessions s ON ar.session_id = s.id
+             WHERE ar.student_id = $1
+               AND ar.status = 'absent'
+               AND DATE_TRUNC('week', s.date::date) = DATE_TRUNC('week', $2::date)`,
+            [sId, sessionDate]
+          );
+          const wkAbsences = weekAbsRes.rows[0]?.wk_abs || 1;
           if (s.email) {
-            console.log(`[ABSENCE DETECTED] Student ${s.name} marked absent. Queueing email to ${s.email}...`);
-            emailPromises.push(
-              sendAbsenceEmail(s.email, s.name, moduleName, sessionDate).catch(err => {
-                console.error(`[EMAIL ERROR] Failed to send email to ${s.email}:`, err.message);
-              })
-            );
+            if (wkAbsences >= 2) {
+              emailPromises.push(
+                sendParentIssueEmail({
+                  toEmails: [s.email],
+                  parentName: "Parent / Guardian",
+                  studentName: s.name,
+                  issueTitle: `Urgent School Visit Request: ${s.name} (${wkAbsences} Absences This Week)`,
+                  issueDetails: `Your child ${s.name} has been absent ${wkAbsences} days this week in ${moduleName}. Parents/Guardians are kindly requested to come to the school to discuss attendance.`,
+                  attendance: attendanceRate,
+                  avgGrade: gradeNum,
+                }).catch((err) => {
+                  console.error(`[EMAIL ERROR] Weekly summons failed for ${s.email}:`, err.message);
+                })
+              );
+            } else {
+              console.log(`[ABSENCE DETECTED] Student ${s.name} marked absent. Queueing email to ${s.email}...`);
+              emailPromises.push(
+                sendAbsenceEmail(s.email, s.name, moduleName, sessionDate).catch((err) => {
+                  console.error(`[EMAIL ERROR] Failed to send email to ${s.email}:`, err.message);
+                })
+              );
+            }
           }
         }
       } else {
@@ -273,6 +299,102 @@ export const saveRegister = async (req, res, next) => {
     res.status(200).json({
       success: true,
       message: "Attendance register updated successfully."
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+/**
+ * @desc    Delete an attendance session and clean up its register rows
+ * @route   DELETE /api/attendance/sessions/:id
+ * @access  Private
+ */
+export const deleteSession = async (req, res, next) => {
+  try {
+    const { id } = req.params;
+    const checkRes = await query("SELECT id, module_id FROM sessions WHERE id = $1", [id]);
+    if (checkRes.rows.length === 0) {
+      return res.status(404).json({ success: false, message: "Attendance session not found." });
+    }
+    await query("DELETE FROM attendance_records WHERE session_id = $1", [id]);
+    await query("DELETE FROM sessions WHERE id = $1", [id]);
+
+    invalidateCache("students_list");
+    invalidateCache("modules_list");
+
+    const io = req.app.get("io");
+    if (io) {
+      io.emit("db_change", { type: "attendance_change", moduleId: checkRes.rows[0].module_id });
+      io.emit("db_change", { type: "student_change", action: "update" });
+    }
+    return res.status(200).json({ success: true, message: "Attendance session deleted." });
+  } catch (error) {
+    next(error);
+  }
+};
+
+/**
+ * @desc    Batch save monthly daily attendance records for a module
+ * @route   POST /api/attendance/monthly-register
+ * @access  Private
+ */
+export const saveMonthlyRegister = async (req, res, next) => {
+  try {
+    const { moduleId, records = [] } = req.body;
+    if (!moduleId || !Array.isArray(records) || records.length === 0) {
+      return res.status(400).json({
+        success: false,
+        message: "Please provide moduleId and monthly attendance records.",
+      });
+    }
+
+    for (const item of records) {
+      const dateStr = String(item?.date || "").trim();
+      let sessionId = item?.sessionId || null;
+      if (!sessionId && dateStr) {
+        const existingSess = await query(
+          "SELECT id FROM sessions WHERE module_id = $1 AND date::text = $2 LIMIT 1",
+          [moduleId, dateStr]
+        );
+        if (existingSess.rows.length > 0) {
+          sessionId = existingSess.rows[0].id;
+        } else {
+          sessionId = `sess-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
+          await query(
+            "INSERT INTO sessions (id, module_id, name, date) VALUES ($1, $2, $3, $4)",
+            [sessionId, moduleId, item?.sessionName || `Roll Call (${dateStr})`, dateStr]
+          );
+        }
+      }
+      if (!sessionId) continue;
+
+      const cleanedEntries = Object.entries(item?.attendanceMap || {}).filter(([, st]) =>
+        ["present", "absent", "late", "excused"].includes(String(st || "").toLowerCase())
+      );
+      for (const [studentId, status] of cleanedEntries) {
+        await query(
+          `INSERT INTO attendance_records (id, session_id, student_id, status)
+           VALUES ($1, $2, $3, $4)
+           ON CONFLICT (session_id, student_id)
+           DO UPDATE SET status = EXCLUDED.status`,
+          [`rec-${sessionId}-${studentId}`, sessionId, studentId, String(status).toLowerCase()]
+        );
+      }
+    }
+
+    invalidateCache("students_list");
+    invalidateCache("modules_list");
+
+    const io = req.app.get("io");
+    if (io) {
+      io.emit("db_change", { type: "attendance_change", moduleId });
+      io.emit("db_change", { type: "student_change", action: "update" });
+    }
+    return res.status(200).json({
+      success: true,
+      savedSessionsCount: records.length,
+      message: `Saved attendance across ${records.length} day(s).`,
     });
   } catch (error) {
     next(error);

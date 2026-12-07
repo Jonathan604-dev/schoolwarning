@@ -146,6 +146,132 @@ export const getAllModules = async (req, res, next) => {
 };
 
 /**
+ * @desc    Get single class/module details with assigned teacher, student roster, and interventions
+ * @route   GET /api/modules/:id
+ * @access  Private
+ */
+export const getModuleById = async (req, res, next) => {
+  try {
+    const { id } = req.params;
+    const modResult = await query(
+      `SELECT m.*, u.id AS teacher_id, u.name AS teacher_name, u.email AS teacher_email, u.phone AS teacher_phone
+       FROM modules m
+       LEFT JOIN users u ON m.created_by = u.id
+       WHERE m.id = $1`,
+      [id]
+    );
+    const mod = modResult.rows[0];
+    if (!mod) {
+      return res.status(404).json({ success: false, message: "Class/Subject not found." });
+    }
+
+    if (req.user.role === "TEACHER" && mod.created_by !== req.user.id) {
+      return res.status(403).json({
+        success: false,
+        message: "Access denied: This class/subject is outside your assigned responsibilities.",
+      });
+    }
+    if (req.user.role === "CAMPUS_ADMIN") {
+      const deptRes = await query("SELECT campus FROM departments WHERE name = $1", [mod.department]);
+      if (deptRes.rows.length === 0 || deptRes.rows[0].campus !== req.user.campus) {
+        return res.status(403).json({
+          success: false,
+          message: "Access denied: Class belongs to another campus.",
+        });
+      }
+    }
+
+    const studentsRes = await query(
+      `SELECT DISTINCT s.id, s.name, s.email, s.reg_no, s.department, s.level,
+              s.attendance, s.avg_grade, s.cat_mark, s.exam_mark, s.risk_level
+       FROM students s
+       LEFT JOIN student_enrollments se ON s.id = se.student_id
+       WHERE se.module_id = $1 OR s.module_id = $1
+       ORDER BY s.name ASC`,
+      [id]
+    );
+
+    const students = studentsRes.rows.map((s) => ({
+      id: s.id,
+      name: s.name,
+      email: s.email,
+      regNo: s.reg_no || null,
+      department: s.department,
+      level: s.level || mod.level || null,
+      attendance: parseFloat(s.attendance) || 0,
+      avgGrade: parseFloat(s.avg_grade) || 0,
+      cat: parseFloat(s.cat_mark) || 0,
+      exam: parseFloat(s.exam_mark) || 0,
+      riskLevel: s.risk_level || "Low",
+    }));
+
+    const studentIds = students.map((s) => s.id);
+    const interventionsRes = studentIds.length
+      ? await query(
+          `SELECT i.id, i.student_id, s.name AS student_name, i.type, i.note, i.status, i.date
+           FROM interventions i
+           JOIN students s ON i.student_id = s.id
+           WHERE i.student_id = ANY($1)
+           ORDER BY i.date DESC
+           LIMIT 8`,
+          [studentIds]
+        )
+      : { rows: [] };
+
+    const riskDistribution = {
+      high: students.filter((s) => s.riskLevel === "High").length,
+      medium: students.filter((s) => s.riskLevel === "Medium").length,
+      low: students.filter((s) => s.riskLevel !== "High" && s.riskLevel !== "Medium").length,
+    };
+
+    const avgAttendance = students.length
+      ? Number((students.reduce((sum, s) => sum + s.attendance, 0) / students.length).toFixed(1))
+      : 0;
+    const avgGrade = students.length
+      ? Number((students.reduce((sum, s) => sum + s.avgGrade, 0) / students.length).toFixed(1))
+      : 0;
+
+    return res.status(200).json({
+      success: true,
+      module: {
+        id: mod.id,
+        code: mod.code,
+        name: mod.name,
+        department: mod.department,
+        level: mod.level || null,
+        semester: mod.semester,
+        maxCat: parseFloat(mod.max_cat) || 40,
+        maxExam: parseFloat(mod.max_exam) || 60,
+        teacherId: mod.teacher_id || mod.created_by || null,
+        teacherName: mod.teacher_name || "Unassigned",
+        teacherEmail: mod.teacher_email || null,
+        teacherPhone: mod.teacher_phone || null,
+        enrolled: students.length,
+        avgAttendance,
+        avgGrade,
+        atRisk: riskDistribution.high,
+        riskDistribution,
+        attendanceRecordedCount: students.length,
+        marksRecordedCount: students.length,
+        recentSessions: [],
+        recentInterventions: interventionsRes.rows.map((i) => ({
+          id: i.id,
+          studentId: i.student_id,
+          studentName: i.student_name,
+          type: i.type,
+          note: i.note,
+          status: i.status,
+          date: i.date ? i.date.toISOString().split("T")[0] : "",
+        })),
+        students,
+      },
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+/**
  * @desc    Create a new module
  * @route   POST /api/modules
  * @access  Private (CAMPUS_ADMIN, SUPER_ADMIN, TEACHER)

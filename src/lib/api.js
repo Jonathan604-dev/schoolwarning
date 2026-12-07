@@ -328,6 +328,11 @@ export const attendanceAPI = {
       body: JSON.stringify(data),
     });
   },
+  deleteSession: async (id) => {
+    return request(`/attendance/sessions/${id}`, {
+      method: "DELETE",
+    });
+  },
   getRegister: async (moduleId) => {
     return request(`/attendance/register?moduleId=${moduleId}`);
   },
@@ -340,6 +345,12 @@ export const attendanceAPI = {
   updateRegister: async (data) => {
     return request("/attendance/register", {
       method: "PUT",
+      body: JSON.stringify(data),
+    });
+  },
+  saveMonthlyRegister: async (data) => {
+    return request("/attendance/monthly-register", {
+      method: "POST",
       body: JSON.stringify(data),
     });
   },

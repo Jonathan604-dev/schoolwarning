@@ -30,10 +30,13 @@ export const getAllStudents = async (req, res, next) => {
         s.ai_recommendations, s.created_at, s.updated_at,
         string_agg(DISTINCT m.name, ', ') AS course_name, 
         string_agg(DISTINCT m.code, ', ') AS course_code,
+        MAX(m.created_by) AS teacher_id,
+        MAX(u.name) AS teacher_name,
         MAX(d.campus) as campus
       FROM students s 
       LEFT JOIN student_enrollments se ON s.id = se.student_id
       LEFT JOIN modules m ON se.module_id = m.id
+      LEFT JOIN users u ON m.created_by = u.id
       LEFT JOIN departments d ON LOWER(s.department) = LOWER(d.name)
       WHERE 1=1
     `;
@@ -96,6 +99,8 @@ export const getAllStudents = async (req, res, next) => {
       moduleId: s.module_id,
       courseName: s.course_name,
       courseCode: s.course_code,
+      teacherId: s.teacher_id || null,
+      teacherName: s.teacher_name || "Unassigned",
       course: s.course_code ? `${s.course_code} - ${s.course_name}` : "Not Enrolled",
       cat: parseFloat(s.cat_mark) || 0.00,
       exam: parseFloat(s.exam_mark) || 0.00,
@@ -135,9 +140,11 @@ export const getStudentById = async (req, res, next) => {
     }
 
     const studentResult = await query(
-      `SELECT s.*, m.name AS course_name, m.code AS course_code, m.created_by AS module_created_by
+      `SELECT s.*, m.name AS course_name, m.code AS course_code, m.created_by AS module_created_by,
+              m.max_cat AS max_cat, m.max_exam AS max_exam, u.name AS teacher_name
        FROM students s 
        LEFT JOIN modules m ON s.module_id = m.id 
+       LEFT JOIN users u ON m.created_by = u.id
        WHERE s.id = $1`,
       [studentId]
     );
@@ -168,17 +175,27 @@ export const getStudentById = async (req, res, next) => {
       }
     }
 
-    // Query historical interventions/counselling logs for this student
-    const intResult = await query(
-      "SELECT * FROM interventions WHERE student_id = $1 ORDER BY date DESC",
-      [studentId]
-    );
+    // Query historical interventions and all enrolled modules for this student
+    const [intResult, enrolledModsRes] = await Promise.all([
+      query("SELECT * FROM interventions WHERE student_id = $1 ORDER BY date DESC", [studentId]),
+      query(
+        `SELECT em.id, em.code, em.name, em.department, em.level, em.semester,
+                em.max_cat, em.max_exam, em.created_by AS teacher_id, eu.name AS teacher_name
+         FROM student_enrollments se
+         JOIN modules em ON se.module_id = em.id
+         LEFT JOIN users eu ON em.created_by = eu.id
+         WHERE se.student_id = $1`,
+        [studentId]
+      ),
+    ]);
 
     // Dynamic database caching logic for AI insights
     let aiDescription = s.ai_description;
     let aiRecommendations = s.ai_recommendations ? JSON.parse(s.ai_recommendations) : null;
-    let disciplineScore = s.discipline_score !== null && s.discipline_score !== undefined ? parseInt(s.discipline_score) : 82;
-    let feesPaidPercent = s.fees_paid_percent !== null && s.fees_paid_percent !== undefined ? parseInt(s.fees_paid_percent) : 60;
+    const disciplineScore =
+      s.discipline_score !== null && s.discipline_score !== undefined ? parseInt(s.discipline_score, 10) : null;
+    const feesPaidPercent =
+      s.fees_paid_percent !== null && s.fees_paid_percent !== undefined ? parseInt(s.fees_paid_percent, 10) : null;
 
     let riskLevel = s.risk_level;
     let confidenceScore = parseFloat(s.confidence_score) || 0;
@@ -224,11 +241,45 @@ export const getStudentById = async (req, res, next) => {
     }
 
     // Format DB student profile
+    const enrolledModules = enrolledModsRes.rows.map((m) => ({
+      id: m.id,
+      code: m.code,
+      name: m.name,
+      department: m.department,
+      level: m.level,
+      semester: m.semester,
+      teacherId: m.teacher_id || null,
+      teacherName: m.teacher_name || "Unassigned",
+      maxCat: parseFloat(m.max_cat) || 40,
+      maxExam: parseFloat(m.max_exam) || 60,
+      attendance: parseFloat(s.attendance) || 0,
+      avgGrade: parseFloat(s.avg_grade) || 0,
+      riskLevel,
+    }));
+    if (s.module_id && s.course_code && !enrolledModules.some((m) => m.id === s.module_id)) {
+      enrolledModules.unshift({
+        id: s.module_id,
+        code: s.course_code,
+        name: s.course_name,
+        department: s.department,
+        level: s.level,
+        teacherId: s.module_created_by || null,
+        teacherName: s.teacher_name || "Unassigned",
+        maxCat: parseFloat(s.max_cat) || 40,
+        maxExam: parseFloat(s.max_exam) || 60,
+        attendance: parseFloat(s.attendance) || 0,
+        avgGrade: parseFloat(s.avg_grade) || 0,
+        riskLevel,
+      });
+    }
+
     const student = {
       id: s.id,
+      regNo: s.reg_no || null,
       name: s.name,
       email: s.email,
       department: s.department,
+      level: s.level || null,
       attendance: parseFloat(s.attendance) || 0.00,
       avgGrade: parseFloat(s.avg_grade) || 0.00,
       riskLevel: riskLevel,
@@ -236,6 +287,10 @@ export const getStudentById = async (req, res, next) => {
       moduleId: s.module_id,
       courseName: s.course_name,
       courseCode: s.course_code,
+      teacherId: s.module_created_by || null,
+      teacherName: s.teacher_name || "Unassigned",
+      maxCat: parseFloat(s.max_cat) || 40,
+      maxExam: parseFloat(s.max_exam) || 60,
       course: s.course_code ? `${s.course_code} - ${s.course_name}` : "Not Enrolled",
       createdAt: s.created_at,
       cat: parseFloat(s.cat_mark) || 0.00,
@@ -245,6 +300,7 @@ export const getStudentById = async (req, res, next) => {
       feesPaidPercent,
       aiDescription,
       aiRecommendations,
+      enrolledModules,
       interventions: intResult.rows.map((i) => ({
         id: i.id,
         type: i.type,
