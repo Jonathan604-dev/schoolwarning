@@ -25,14 +25,24 @@ export const useAuthStore = create(
         }
       },
       logout: () => {
+        const currentToken = get().token;
+        if (currentToken && !currentToken.startsWith("mock-")) {
+          authAPI.logout().catch(() => { });
+        }
         try {
           Object.keys(sessionStorage)
             .filter((k) => k.startsWith("GSN_"))
             .forEach((k) => sessionStorage.removeItem(k));
+          Object.keys(localStorage)
+            .filter((k) => k.startsWith("GSN_") || k === "read_announcements")
+            .forEach((k) => localStorage.removeItem(k));
         } catch {
           // ignore
         }
         set({ user: null, token: null });
+        if (typeof window !== "undefined") {
+          window.dispatchEvent(new CustomEvent("GSN_auth_logout"));
+        }
       },
       changePassword: async (currentPassword, newPassword) => {
         try {
@@ -84,4 +94,23 @@ export const useAuthStore = create(
       partialize: (s) => ({ user: s.user, token: s.token, darkMode: s.darkMode }),
     }
   )
-);
+);
+
+if (typeof window !== "undefined") {
+  window.addEventListener("storage", (e) => {
+    if (e.key === "uk-auth") {
+      try {
+        const parsed = e.newValue ? JSON.parse(e.newValue) : null;
+        const nextUser = parsed?.state?.user || null;
+        const nextToken = parsed?.state?.token || null;
+        if (!nextUser || !nextToken) {
+          useAuthStore.setState({ user: null, token: null });
+          window.dispatchEvent(new CustomEvent("GSN_auth_logout"));
+        }
+      } catch {
+        useAuthStore.setState({ user: null, token: null });
+        window.dispatchEvent(new CustomEvent("GSN_auth_logout"));
+      }
+    }
+  });
+}

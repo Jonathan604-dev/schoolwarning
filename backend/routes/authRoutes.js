@@ -1,11 +1,14 @@
 import express from "express";
-import { loginUser, getMe, updateProfile, changePassword } from "../controllers/authController.js";
+import { loginUser, logoutUser, getMe, updateProfile, changePassword } from "../controllers/authController.js";
 import { protect } from "../middleware/auth.js";
 
 const router = express.Router();
 
 // Public login route
 router.post("/login", loginUser);
+
+// Protected logout audit route
+router.post("/logout", protect, logoutUser);
 
 // Protected token self-validation check
 router.get("/me", protect, getMe);

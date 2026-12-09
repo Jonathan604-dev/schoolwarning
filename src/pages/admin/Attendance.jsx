@@ -1,5 +1,5 @@
 import { useState, useEffect } from "react";
-import { Calendar, Users, AlertTriangle, Send, RefreshCw, Loader2 } from "lucide-react";
+import { Calendar, Users, AlertTriangle, Send, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { studentAPI, settingsAPI } from "@/lib/api";
 
@@ -82,14 +82,6 @@ export default function Attendance() {
             Monitor daily student attendance across all classes and identify learners with repeated absences below {attendanceLimit}%.
           </p>
         </div>
-        <button
-          onClick={fetchAttendanceData}
-          disabled={loading}
-          className="inline-flex h-9 items-center justify-center gap-1.5 rounded-md border border-border bg-card px-3 text-xs font-semibold hover:bg-accent cursor-pointer"
-        >
-          <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
-          Refresh
-        </button>
       </div>
 
       {/* KPIs */}

@@ -11,7 +11,6 @@ import {
   CheckCircle2,
   Loader2,
   ArrowRight,
-  RefreshCw,
   Wifi,
   WifiOff,
   Search,
@@ -95,14 +94,12 @@ export default function StudentRegister() {
     modules,
     fetchModules,
     loading: modulesLoading,
-    refreshing: modulesRefreshing,
   } = useModuleStore();
   const {
     students,
     fetchStudents,
     addStudent,
     loading: studentsLoading,
-    refreshing: studentsRefreshing,
   } = useStudentStore();
 
   const [form, setForm] = useState(createInitialForm);
@@ -245,7 +242,6 @@ export default function StudentRegister() {
 
   const isSidebarLoading =
     (modulesLoading && modules.length === 0) || (studentsLoading && students.length === 0);
-  const isSyncing = modulesRefreshing || studentsRefreshing;
 
   return (
     <div className="space-y-6">
@@ -271,15 +267,6 @@ export default function StudentRegister() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={() => syncLive({ silent: true, bustCache: true })}
-            disabled={isSyncing}
-            className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-border bg-card px-3 text-xs font-semibold text-foreground hover:bg-accent cursor-pointer disabled:opacity-60"
-          >
-            <RefreshCw className={`h-3.5 w-3.5 ${isSyncing ? "animate-spin" : ""}`} /> Refresh
-          </button>
-
           <Link
             to="/teacher/student-performance"
             className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-border bg-card px-4 text-xs font-semibold text-foreground hover:bg-accent"

@@ -10,7 +10,6 @@ import {
   Phone,
   ArrowLeft,
   GraduationCap,
-  RefreshCw,
 } from "lucide-react";
 import { toast } from "sonner";
 import { campusAPI, studentAPI, teacherAPI, moduleAPI, userAPI } from "@/lib/api";
@@ -103,13 +102,6 @@ export default function CampusDetail() {
           <span className="text-xs font-bold text-muted-foreground uppercase font-mono">
             ID: {campus?.id || id}
           </span>
-          <button
-            type="button"
-            onClick={loadCampusData}
-            className="inline-flex h-8 items-center gap-1 rounded border border-border bg-card px-2.5 text-xs font-semibold hover:bg-muted cursor-pointer"
-          >
-            <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} /> Refresh
-          </button>
         </div>
       </div>
 

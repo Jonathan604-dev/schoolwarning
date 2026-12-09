@@ -15,7 +15,6 @@ import {
   LayoutGrid,
   List,
   Users,
-  RefreshCw,
   Wifi,
   WifiOff,
   Download,
@@ -160,7 +159,6 @@ export default function Students() {
   const {
     students,
     loading: studentsLoading,
-    refreshing: studentsRefreshing,
     error: studentsError,
     fetchStudents,
     addStudent,
@@ -170,12 +168,10 @@ export default function Students() {
   const {
     modules,
     loading: modulesLoading,
-    refreshing: modulesRefreshing,
     fetchModules,
   } = useModuleStore();
 
   const [thresholds, setThresholds] = useState(() => readSettingsCache(uid));
-  const [refreshingSettings, setRefreshingSettings] = useState(false);
   const [socketConnected, setSocketConnected] = useState(() => Boolean(socket.connected));
 
   const [search, setSearch] = useState("");
@@ -220,7 +216,6 @@ export default function Students() {
         setThresholds(cached);
         return;
       }
-      setRefreshingSettings(true);
       try {
         const res = await settingsAPI.get();
         if (res?.success && res.settings) {
@@ -233,8 +228,6 @@ export default function Students() {
         }
       } catch {
         // non-fatal if offline; thresholds stay null until fetched
-      } finally {
-        setRefreshingSettings(false);
       }
     },
     [uid]
@@ -524,7 +517,6 @@ export default function Students() {
     toast.success(`Exported ${filteredStudents.length} students to CSV.`);
   };
 
-  const isRefreshing = studentsRefreshing || modulesRefreshing || refreshingSettings;
   const isInitialLoading =
     (studentsLoading || modulesLoading) && students.length === 0 && modules.length === 0;
   const attendanceMin = thresholds?.attendanceLimit;
@@ -689,17 +681,6 @@ export default function Students() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={() => syncAll({ silent: true, bustCache: true })}
-            disabled={isRefreshing}
-            className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-border bg-card px-3 text-xs font-semibold text-foreground hover:bg-muted disabled:opacity-50 cursor-pointer"
-            title="Refresh live data from database"
-          >
-            <RefreshCw className={`h-3.5 w-3.5 ${isRefreshing ? "animate-spin" : ""}`} />
-            Refresh
-          </button>
-
           <button
             type="button"
             onClick={handleExportCsv}

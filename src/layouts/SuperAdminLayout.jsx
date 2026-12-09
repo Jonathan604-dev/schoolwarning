@@ -80,7 +80,7 @@ export default function SuperAdminLayout() {
 
   const handleLogout = () => {
     logout();
-    navigate("/", { replace: true });
+    navigate("/login", { replace: true, state: { loggedOut: true } });
   };
 
   const navItems = [

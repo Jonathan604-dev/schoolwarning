@@ -50,6 +50,16 @@ async function request(endpoint, options = {}) {
   }
 
   if (!response.ok) {
+    if (
+      response.status === 401 &&
+      !endpoint.startsWith("/auth/login") &&
+      !endpoint.startsWith("/auth/logout")
+    ) {
+      const { token: activeToken, logout } = useAuthStore.getState();
+      if (activeToken) {
+        logout();
+      }
+    }
     throw new Error(data.message || `API Error: Request failed with status ${response.status}`);
   }
 
@@ -61,6 +71,11 @@ export const authAPI = {
     return request("/auth/login", {
       method: "POST",
       body: JSON.stringify({ email, password }),
+    });
+  },
+  logout: async () => {
+    return request("/auth/logout", {
+      method: "POST",
     });
   },
   getMe: async () => {
@@ -352,6 +367,23 @@ export const attendanceAPI = {
     return request("/attendance/monthly-register", {
       method: "POST",
       body: JSON.stringify(data),
+    });
+  },
+};
+
+export const marksAPI = {
+  getAssessments: async (moduleId) => {
+    return request(`/marks/assessments?moduleId=${encodeURIComponent(moduleId)}`);
+  },
+  saveAssessment: async (data) => {
+    return request("/marks/assessments", {
+      method: "POST",
+      body: JSON.stringify(data),
+    });
+  },
+  deleteAssessment: async (id) => {
+    return request(`/marks/assessments/${encodeURIComponent(id)}`, {
+      method: "DELETE",
     });
   },
 };

@@ -13,7 +13,6 @@ import {
   ShieldCheck,
   Loader2,
   History,
-  RefreshCw,
   Wifi,
   WifiOff,
   CheckCheck,
@@ -228,7 +227,6 @@ export default function Attendance() {
   const [attendanceLimit, setAttendanceLimit] = useState(80);
   const [repeatedAbsenceDays, setRepeatedAbsenceDays] = useState(3);
   const [loading, setLoading] = useState(false);
-  const [refreshing, setRefreshing] = useState(false);
   const [saving, setSaving] = useState(false);
   const [creatingSession, setCreatingSession] = useState(false);
   const [deletingSessionId, setDeletingSessionId] = useState(null);
@@ -319,8 +317,6 @@ export default function Attendance() {
 
       if (!silent && !cached) {
         setLoading(true);
-      } else {
-        setRefreshing(true);
       }
 
       try {
@@ -343,7 +339,6 @@ export default function Attendance() {
         toast.error("Failed to load attendance register: " + err.message);
       } finally {
         setLoading(false);
-        setRefreshing(false);
       }
     },
     [user?.id, applyAttendancePayload]
@@ -1315,15 +1310,6 @@ export default function Attendance() {
             title="Print formatted Weekly Attendance Report PDF"
           >
             <FileText className="h-3.5 w-3.5 text-primary" /> Weekly PDF
-          </button>
-
-          <button
-            type="button"
-            onClick={() => syncModuleRosterAndSessions(selectedModule, { silent: true, bustCache: true })}
-            disabled={refreshing || !selectedModule}
-            className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-border bg-card px-3 text-xs font-semibold text-foreground hover:bg-muted cursor-pointer disabled:opacity-60"
-          >
-            <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? "animate-spin" : ""}`} /> Refresh
           </button>
         </div>
       </div>

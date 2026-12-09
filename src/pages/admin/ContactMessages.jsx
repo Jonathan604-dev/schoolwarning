@@ -10,7 +10,6 @@ import {
   Search,
   Send,
   Trash2,
-  RefreshCw,
   Save,
   Loader2,
   Inbox,
@@ -181,13 +180,6 @@ export default function ContactMessages() {
             Receive and respond to inquiries sent from the public Contact Us page, and edit public school contact details.
           </p>
         </div>
-        <button
-          type="button"
-          onClick={fetchMessages}
-          className="inline-flex h-9 items-center gap-2 rounded-lg border border-border bg-card px-4 text-xs font-semibold text-foreground hover:bg-accent cursor-pointer self-start"
-        >
-          <RefreshCw className="h-3.5 w-3.5" /> Refresh Inbox
-        </button>
       </div>
 
       {/* KPI Row */}

@@ -513,6 +513,7 @@ function createInitialDb() {
       { id: "sess-1", moduleId: "m1", name: "Week 1 Morning Roll Call", date: new Date().toISOString().slice(0, 10) },
     ],
     attendanceRecords: [],
+    assessments: [],
     retentionMonthlyTrend: [],
     systemSettings: { ...DEFAULT_SYSTEM_SETTINGS },
     rolesMatrix: DEFAULT_ROLES_MATRIX,
@@ -744,6 +745,10 @@ function readDb() {
           changed = true;
         }
       }
+      if (!Array.isArray(parsed.assessments)) {
+        parsed.assessments = [];
+        changed = true;
+      }
       if (changed) writeDb(parsed);
       return parsed;
     }
@@ -861,6 +866,20 @@ export function createLocalFallbackRouter() {
         isFirstLogin: user.is_first_login,
       },
     });
+  });
+
+  router.post("/auth/logout", protect, (req, res) => {
+    const db = readDb();
+    appendAuditLog(db, {
+      user: req.user?.name || req.user?.email || "Staff Member",
+      role: req.user?.role || "STAFF",
+      action: "Signed out of G.S NYAGATARE portal",
+      category: "AUTH",
+      severity: "info",
+      ipAddress: req.ip || "127.0.0.1",
+    });
+    writeDb(db);
+    return res.status(200).json({ success: true, message: "Signed out successfully." });
   });
 
   router.get("/auth/me", protect, (req, res) => {
@@ -3571,6 +3590,250 @@ export function createLocalFallbackRouter() {
 
   router.post("/attendance/register", protect, saveOrUpdateAttendance);
   router.put("/attendance/register", protect, saveOrUpdateAttendance);
+
+  // CLASS ASSESSMENTS & MARKS (Quiz, Test, Mid-Term, Final Exam with custom Max Marks)
+  const ASSESSMENT_TYPES = new Set(["quiz", "test", "midterm", "final_exam"]);
+
+  const recomputeModuleAssessments = async (
+    db,
+    moduleId,
+    { resetEmptyToUnrecorded = false, actorName = "Class Teacher", actorRole = "TEACHER", ipAddress = "127.0.0.1" } = {}
+  ) => {
+    const modObj = (db.modules || []).find((m) => m.id === moduleId);
+    const modMaxCat = Number(modObj?.maxCat || 40);
+    const modMaxExam = Number(modObj?.maxExam || 60);
+    const modTotalScale = modMaxCat + modMaxExam || 100;
+    const modAssessments = (db.assessments || []).filter((a) => a.moduleId === moduleId);
+    const cfg = { ...DEFAULT_SYSTEM_SETTINGS, ...(db.systemSettings || {}) };
+    let alertsTriggered = 0;
+
+    for (const stu of db.students) {
+      if (
+        stu.moduleId !== moduleId &&
+        !(db.enrollments || []).some((e) => e.studentId === stu.id && e.moduleId === moduleId)
+      ) {
+        continue;
+      }
+
+      let formEarned = 0;
+      let formMax = 0;
+      let examEarned = 0;
+      let examMax = 0;
+      const summary = [];
+
+      modAssessments.forEach((a) => {
+        const rawScore = a.scores?.[stu.id];
+        if (rawScore === undefined || rawScore === null || rawScore === "") return;
+        const scoreNum = Number(rawScore);
+        const maxNum = Number(a.maxMarks || 0);
+        if (!Number.isFinite(scoreNum) || !Number.isFinite(maxNum) || maxNum <= 0) return;
+
+        if (a.type === "final_exam") {
+          examEarned += scoreNum;
+          examMax += maxNum;
+        } else {
+          formEarned += scoreNum;
+          formMax += maxNum;
+        }
+        summary.push({
+          id: a.id,
+          type: a.type,
+          title: a.title,
+          date: a.date,
+          score: scoreNum,
+          maxMarks: maxNum,
+          percentage: Math.round((scoreNum / maxNum) * 100),
+        });
+      });
+
+      if (formMax === 0 && examMax === 0) {
+        if (resetEmptyToUnrecorded) {
+          stu.marksRecorded = false;
+          stu.cat = 0;
+          stu.exam = 0;
+          stu.avgGrade = 0;
+          stu.assessmentsSummary = [];
+        }
+        continue;
+      }
+
+      const prevRisk = stu.riskLevel;
+      stu.marksRecorded = true;
+      stu.cat = formMax > 0 ? Number(((formEarned / formMax) * modMaxCat).toFixed(1)) : 0;
+      stu.exam = examMax > 0 ? Number(((examEarned / examMax) * modMaxExam).toFixed(1)) : 0;
+      if (formMax > 0 && examMax > 0) {
+        stu.avgGrade = Math.round(((stu.cat + stu.exam) / modTotalScale) * 100);
+      } else if (formMax > 0) {
+        stu.avgGrade = Math.round((formEarned / formMax) * 100);
+      } else {
+        stu.avgGrade = Math.round((examEarned / examMax) * 100);
+      }
+      stu.assessmentsSummary = summary;
+
+      const r = await calculateStudentRisk(stu.attendance, stu.avgGrade, {
+        disciplineScore: stu.disciplineScore,
+        feesPaidPercent: stu.feesPaidPercent,
+        level: stu.level,
+      });
+      stu.riskLevel = r.riskLevel;
+      stu.confidenceScore = r.confidenceScore;
+      stu.aiDescription = r.analysis.description;
+      stu.aiRecommendations = r.analysis.recommendations;
+
+      if (
+        cfg.autoWarningSms !== false &&
+        (stu.avgGrade < Number(cfg.gpaWarningLimit || 60) ||
+          stu.riskLevel === "High" ||
+          (stu.riskLevel === "Medium" && prevRisk === "Low"))
+      ) {
+        const disp = await dispatchParentIssueAlerts(db, {
+          student: stu,
+          subject: `Academic Marks Alert (${modObj?.code || moduleId})`,
+          message: `G.S NYAGATARE marks update for ${stu.name} in ${modObj?.name || moduleId}: Overall marks ${stu.avgGrade}% (${stu.riskLevel} Risk).`,
+          actorName,
+          actorRole,
+          ipAddress,
+        });
+        if (disp.smsDispatched || disp.emailDispatched) alertsTriggered += 1;
+      }
+    }
+
+    return alertsTriggered;
+  };
+
+  router.get("/marks/assessments", protect, (req, res) => {
+    const modId = req.query.moduleId;
+    if (!modId) {
+      return res.status(400).json({ success: false, message: "moduleId is required." });
+    }
+    const db = readDb();
+    if (req.user?.role === "TEACHER" && !canTeacherAccessModule(db, req.user, modId)) {
+      return res.status(403).json({ success: false, message: "Access denied: Unassigned class/subject." });
+    }
+    const assessments = [...(db.assessments || [])]
+      .filter((a) => a.moduleId === modId)
+      .sort((a, b) => String(b.date || b.updatedAt || "").localeCompare(String(a.date || a.updatedAt || "")));
+    return res.status(200).json({ success: true, assessments });
+  });
+
+  const saveAssessmentMarks = async (req, res) => {
+    const db = readDb();
+    const { id, moduleId, type = "quiz", title = "", maxMarks, date, scores = {}, disciplineMap = {} } = req.body || {};
+    if (!moduleId) {
+      return res.status(400).json({ success: false, message: "Class/Subject (moduleId) is required." });
+    }
+    if (req.user?.role === "TEACHER" && !canTeacherAccessModule(db, req.user, moduleId)) {
+      return res.status(403).json({ success: false, message: "Access denied: Unassigned class/subject." });
+    }
+    const cleanType = ASSESSMENT_TYPES.has(String(type).toLowerCase())
+      ? String(type).toLowerCase()
+      : "quiz";
+    const maxNum = Number(maxMarks);
+    if (!Number.isFinite(maxNum) || maxNum <= 0 || maxNum > 1000) {
+      return res.status(400).json({ success: false, message: "Maximum marks must be between 1 and 1000." });
+    }
+
+    if (!Array.isArray(db.assessments)) db.assessments = [];
+    const defaultLabelMap = {
+      quiz: "Quiz",
+      test: "Test",
+      midterm: "Mid-Term Exam",
+      final_exam: "Final Exam",
+    };
+    const existingIdx = id ? db.assessments.findIndex((a) => a.id === id && a.moduleId === moduleId) : -1;
+    const prevScores = existingIdx >= 0 ? db.assessments[existingIdx].scores || {} : {};
+    const mergedScores = { ...prevScores };
+
+    Object.entries(scores || {}).forEach(([stuId, rawVal]) => {
+      if (rawVal === "" || rawVal === null || rawVal === undefined) {
+        delete mergedScores[stuId];
+        return;
+      }
+      const n = Number(rawVal);
+      if (Number.isFinite(n)) {
+        mergedScores[stuId] = Math.min(maxNum, Math.max(0, n));
+      }
+    });
+
+    Object.entries(disciplineMap || {}).forEach(([stuId, disc]) => {
+      const stu = db.students.find((s) => s.id === stuId);
+      if (stu && disc) stu.discipline = String(disc);
+    });
+
+    const entry = {
+      id: existingIdx >= 0 ? db.assessments[existingIdx].id : `ass-${Date.now()}`,
+      moduleId,
+      type: cleanType,
+      title: String(title || "").trim() || defaultLabelMap[cleanType],
+      maxMarks: maxNum,
+      date: String(date || "").trim() || new Date().toISOString().slice(0, 10),
+      scores: mergedScores,
+      updatedBy: req.user?.name || "Teacher",
+      updatedAt: new Date().toISOString(),
+    };
+
+    if (existingIdx >= 0) {
+      db.assessments[existingIdx] = entry;
+    } else {
+      db.assessments.unshift(entry);
+    }
+
+    const alertsTriggered = await recomputeModuleAssessments(db, moduleId, {
+      actorName: req.user?.name || "Class Teacher",
+      actorRole: req.user?.role || "TEACHER",
+      ipAddress: req.ip || "127.0.0.1",
+    });
+
+    appendAuditLog(db, {
+      user: req.user?.name || "Teacher",
+      role: req.user?.role || "TEACHER",
+      action: `${existingIdx >= 0 ? "Updated" : "Saved"} ${entry.title} (/${entry.maxMarks}) for module ${moduleId}`,
+      category: "USER_MANAGEMENT",
+      severity: "info",
+      ipAddress: req.ip || "127.0.0.1",
+    });
+    writeDb(db);
+    emitChange(req, "student_change", { moduleId });
+    emitChange(req, "module_change", { id: moduleId });
+    if (alertsTriggered > 0) emitChange(req, "parent_change", { moduleId });
+
+    const assessments = [...db.assessments]
+      .filter((a) => a.moduleId === moduleId)
+      .sort((a, b) => String(b.date || b.updatedAt || "").localeCompare(String(a.date || a.updatedAt || "")));
+
+    return res.status(200).json({
+      success: true,
+      assessment: entry,
+      assessments,
+      alertsTriggered,
+      message: `Saved ${entry.title} (max ${entry.maxMarks} marks) for ${Object.keys(mergedScores).length} learner(s).${alertsTriggered > 0 ? ` Sent ${alertsTriggered} parent alert(s).` : ""}`,
+    });
+  };
+  router.post("/marks/assessments", protect, saveAssessmentMarks);
+  router.put("/marks/assessments", protect, saveAssessmentMarks);
+
+  router.delete("/marks/assessments/:id", protect, async (req, res) => {
+    const db = readDb();
+    const idx = (db.assessments || []).findIndex((a) => a.id === req.params.id);
+    if (idx < 0) {
+      return res.status(404).json({ success: false, message: "Assessment not found." });
+    }
+    const target = db.assessments[idx];
+    if (req.user?.role === "TEACHER" && !canTeacherAccessModule(db, req.user, target.moduleId)) {
+      return res.status(403).json({ success: false, message: "Access denied: Unassigned class/subject." });
+    }
+    db.assessments.splice(idx, 1);
+    await recomputeModuleAssessments(db, target.moduleId, {
+      resetEmptyToUnrecorded: true,
+      actorName: req.user?.name || "Class Teacher",
+      actorRole: req.user?.role || "TEACHER",
+      ipAddress: req.ip || "127.0.0.1",
+    });
+    writeDb(db);
+    emitChange(req, "student_change", { moduleId: target.moduleId });
+    emitChange(req, "module_change", { id: target.moduleId });
+    return res.status(200).json({ success: true, message: "Assessment deleted and class averages updated." });
+  });
 
   // PUBLIC CONTACT INFO & VISITOR INQUIRY + HEAD TEACHER INBOX / SETTINGS
   router.get("/contact/info", (_req, res) => {

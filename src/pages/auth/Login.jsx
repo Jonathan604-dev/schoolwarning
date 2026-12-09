@@ -1,6 +1,6 @@
 import { useState, useEffect } from "react";
 import { Eye, EyeOff, Loader2, ArrowLeft } from "lucide-react";
-import { useNavigate, Link } from "react-router-dom";
+import { useNavigate, useLocation, Link } from "react-router-dom";
 import { toast } from "sonner";
 import gsnLogo from "@/public/gsnLogo.png";
 import { useAuthStore } from "@/stores/authStore";
@@ -16,14 +16,20 @@ export default function Login() {
   const [forgotOpen, setForgotOpen] = useState(false);
   const login = useAuthStore((s) => s.login);
   const user = useAuthStore((s) => s.user);
+  const token = useAuthStore((s) => s.token);
   const navigate = useNavigate();
+  const location = useLocation();
+  const loggedOutNotice = Boolean(location.state?.loggedOut);
 
   useEffect(() => {
-    if (user) {
+    if (user && token) {
       if (user.isFirstLogin) navigate("/change-password", { replace: true });
-      else navigate(ROLE_HOME[user.role], { replace: true });
+      else navigate(ROLE_HOME[user.role] || "/", { replace: true });
+    } else {
+      setEmail("");
+      setPassword("");
     }
-  }, [user, navigate]);
+  }, [user, token, navigate]);
 
   const onSubmit = async (e) => {
     e.preventDefault();
@@ -83,16 +89,23 @@ export default function Login() {
           <p className="text-xs text-muted-foreground mt-1.5">Enhancing Parental Involvement through a Web and SMS-Based Early Warning System for Student Absenteeism and Poor Performance in NYAGATARE District</p>
         </div>
 
-        <form onSubmit={onSubmit} className="space-y-4">
+        {loggedOutNotice && !err && (
+          <div className="mb-4 rounded-md border border-primary/30 bg-primary/10 px-3 py-2 text-xs font-medium text-primary">
+            You have signed out. Please enter your email and password to log in again.
+          </div>
+        )}
+
+        <form onSubmit={onSubmit} autoComplete="off" className="space-y-4">
           <div>
             <label className="mb-1 block text-xs font-semibold uppercase tracking-wider text-muted-foreground">
               Email address
             </label>
             <input
               type="email"
+              name="gsn-email"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
-              autoComplete="email"
+              autoComplete="off"
               placeholder="you@gsnyagatare.rw"
               className="h-11 w-full rounded-md border border-border bg-background px-3 text-sm outline-none focus:border-primary focus:ring-2 focus:ring-primary/20"
             />
@@ -104,9 +117,10 @@ export default function Login() {
             <div className="relative">
               <input
                 type={show ? "text" : "password"}
+                name="gsn-password"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                autoComplete="current-password"
+                autoComplete="new-password"
                 placeholder="••••••••"
                 className="h-11 w-full rounded-md border border-border bg-background px-3 pr-10 text-sm outline-none focus:border-primary focus:ring-2 focus:ring-primary/20"
               />
@@ -128,9 +142,9 @@ export default function Login() {
           )}
 
           <div className="flex items-center justify-between text-xs">
-            <label className="flex items-center gap-2 text-muted-foreground">
-              <input type="checkbox" className="rounded border-border" /> Remember me
-            </label>
+            <span className="text-muted-foreground">
+              Credentials required on sign-in
+            </span>
             <button
               type="button"
               onClick={() => setForgotOpen(true)}

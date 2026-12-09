@@ -1,5 +1,5 @@
 import { useEffect, useState, useCallback } from "react";
-import { ScrollText, Search, Shield, Clock, RefreshCw, Trash2, AlertTriangle, CheckCircle2 } from "lucide-react";
+import { ScrollText, Search, Shield, Clock, Trash2, AlertTriangle, CheckCircle2 } from "lucide-react";
 import { toast } from "sonner";
 import { logsAPI } from "@/lib/api";
 
@@ -71,12 +71,6 @@ export default function Logs() {
           </p>
         </div>
         <div className="flex gap-2">
-          <button
-            onClick={loadLogs}
-            className="inline-flex h-9 items-center justify-center gap-2 rounded-md border border-border bg-card px-3.5 text-xs font-semibold text-foreground hover:bg-muted cursor-pointer"
-          >
-            <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} /> Refresh Logs
-          </button>
           <button
             onClick={handleClear}
             className="inline-flex h-9 items-center justify-center gap-2 rounded-md border border-destructive/30 bg-destructive/10 px-3.5 text-xs font-semibold text-destructive hover:bg-destructive/20 cursor-pointer"

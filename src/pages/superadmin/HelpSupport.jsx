@@ -5,7 +5,6 @@ import {
   MessageSquare,
   Mail,
   ShieldCheck,
-  RefreshCw,
   Wifi,
   WifiOff,
   CheckCircle2,
@@ -53,7 +52,6 @@ export default function HelpSupport() {
     }
   });
   const [loading, setLoading] = useState(() => !diag);
-  const [refreshing, setRefreshing] = useState(false);
   const [socketConnected, setSocketConnected] = useState(() => Boolean(socket.connected));
 
   const loadDiagnostics = useCallback(
@@ -65,8 +63,7 @@ export default function HelpSupport() {
           // ignore
         }
       }
-      if (silent || diag) setRefreshing(true);
-      else setLoading(true);
+      if (!silent && !diag) setLoading(true);
 
       try {
         const [dashRes, cfgRes, infoRes, msgsRes] = await Promise.all([
@@ -93,7 +90,6 @@ export default function HelpSupport() {
         }
       } finally {
         setLoading(false);
-        setRefreshing(false);
       }
     },
     [cacheKey, diag]
@@ -158,15 +154,6 @@ export default function HelpSupport() {
             Live backend service status, gateway health, school contact desk, and recent parent/visitor inquiries.
           </p>
         </div>
-
-        <button
-          type="button"
-          onClick={() => loadDiagnostics({ silent: true, bustCache: true })}
-          disabled={refreshing}
-          className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-border bg-card px-3 text-xs font-semibold text-foreground hover:bg-muted cursor-pointer disabled:opacity-50"
-        >
-          <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? "animate-spin" : ""}`} /> Refresh Diagnostics
-        </button>
       </div>
 
       {loading && !diag ? (

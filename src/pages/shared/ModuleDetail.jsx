@@ -10,7 +10,6 @@ import {
   User,
   Eye,
   AlertTriangle,
-  RefreshCw,
   Wifi,
   WifiOff,
   Search,
@@ -100,7 +99,6 @@ export default function ModuleDetail() {
 
   const [moduleData, setModuleData] = useState(() => readCachedModule(uid, id));
   const [loading, setLoading] = useState(() => !readCachedModule(uid, id));
-  const [refreshing, setRefreshing] = useState(false);
   const [search, setSearch] = useState("");
   const [riskFilter, setRiskFilter] = useState("all");
   const [sortBy, setSortBy] = useState("name");
@@ -116,9 +114,7 @@ export default function ModuleDetail() {
           setLoading(false);
         }
       }
-      if (silent || moduleData) {
-        setRefreshing(true);
-      } else {
+      if (!silent && !moduleData) {
         setLoading(true);
       }
       try {
@@ -133,7 +129,6 @@ export default function ModuleDetail() {
         }
       } finally {
         setLoading(false);
-        setRefreshing(false);
       }
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -292,16 +287,6 @@ export default function ModuleDetail() {
             {socketConnected ? <Wifi className="h-3 w-3" /> : <WifiOff className="h-3 w-3" />}
             {socketConnected ? "Live Sync" : "Offline"}
           </span>
-
-          <button
-            type="button"
-            onClick={() => loadModule({ force: true, silent: true })}
-            disabled={refreshing}
-            className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-border bg-card px-3 text-xs font-semibold text-foreground hover:bg-muted disabled:opacity-60 cursor-pointer"
-          >
-            <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? "animate-spin" : ""}`} />
-            Refresh
-          </button>
         </div>
       </div>
 

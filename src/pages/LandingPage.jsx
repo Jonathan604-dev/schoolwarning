@@ -35,6 +35,8 @@ function Navbar({ darkMode, toggleDark }) {
   const [scrolled, setScrolled] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const user = useAuthStore((s) => s.user);
+  const token = useAuthStore((s) => s.token);
+  const isAuthenticated = Boolean(user && token);
   const navigate = useNavigate();
   const location = useLocation();
 
@@ -123,7 +125,7 @@ function Navbar({ darkMode, toggleDark }) {
           >
             {darkMode ? <Sun className="h-4 w-4 text-amber-400" /> : <Moon className="h-4 w-4 text-primary" />}
           </button>
-          {user ? (
+          {isAuthenticated ? (
             <button
               onClick={() => navigate(ROLE_HOME[user.role])}
               className="hidden sm:inline-flex h-10 items-center gap-2 rounded-full bg-primary px-5 text-xs font-bold text-primary-foreground shadow-md hover:bg-primary/90 transition-all cursor-pointer"
@@ -164,7 +166,7 @@ function Navbar({ darkMode, toggleDark }) {
               </button>
             );
           })}
-          {user ? (
+          {isAuthenticated ? (
             <button
               onClick={() => navigate(ROLE_HOME[user.role])}
               className="w-full h-10 flex items-center justify-center gap-2 rounded-full bg-primary text-sm font-semibold text-primary-foreground"
@@ -189,6 +191,8 @@ export default function LandingPage() {
   const darkMode = useAuthStore((s) => s.darkMode);
   const toggleDarkMode = useAuthStore((s) => s.toggleDarkMode);
   const user = useAuthStore((s) => s.user);
+  const token = useAuthStore((s) => s.token);
+  const isAuthenticated = Boolean(user && token);
   const navigate = useNavigate();
   const location = useLocation();
 
@@ -382,7 +386,7 @@ export default function LandingPage() {
                   </p>
 
                   <div className="mt-8 flex flex-wrap items-center gap-4">
-                    {user ? (
+                    {isAuthenticated ? (
                       <button
                         onClick={() => navigate(ROLE_HOME[user.role])}
                         className="group inline-flex h-12 items-center gap-2 rounded-full bg-primary px-7 text-sm font-bold text-primary-foreground shadow-lg shadow-primary/25 transition-all hover:bg-primary/90 hover:scale-[1.02] cursor-pointer"

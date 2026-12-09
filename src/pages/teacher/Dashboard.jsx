@@ -13,7 +13,6 @@ import {
   PenSquare,
   MessageSquare,
   CheckCircle2,
-  RefreshCw,
   Wifi,
   WifiOff,
 } from "lucide-react";
@@ -112,7 +111,6 @@ export default function Dashboard() {
 
   const [dashboard, setDashboard] = useState(() => readCachedDashboard(cacheKey));
   const [loading, setLoading] = useState(() => !readCachedDashboard(cacheKey));
-  const [refreshing, setRefreshing] = useState(false);
   const [reviewingId, setReviewingId] = useState(null);
   const [socketConnected, setSocketConnected] = useState(() => Boolean(socket.connected));
 
@@ -133,8 +131,6 @@ export default function Dashboard() {
         } else {
           setLoading(true);
         }
-      } else {
-        setRefreshing(true);
       }
 
       try {
@@ -147,7 +143,6 @@ export default function Dashboard() {
         toast.error("Failed to load dashboard data: " + err.message);
       } finally {
         setLoading(false);
-        setRefreshing(false);
       }
     },
     [cacheKey, period]
@@ -244,15 +239,6 @@ export default function Dashboard() {
                 {socketConnected ? <Wifi className="h-3 w-3" /> : <WifiOff className="h-3 w-3" />}
                 {socketConnected ? "Real-Time Sync Connected" : "Reconnecting..."}
               </span>
-              <button
-                type="button"
-                onClick={() => fetchDashboardData({ silent: true, bustCache: true })}
-                disabled={refreshing}
-                className="inline-flex items-center gap-1 rounded-full bg-white/15 hover:bg-white/25 px-2.5 py-0.5 text-[10px] font-bold transition-colors cursor-pointer disabled:opacity-60"
-              >
-                <RefreshCw className={`h-3 w-3 ${refreshing ? "animate-spin" : ""}`} />
-                {refreshing ? "Syncing..." : "Refresh"}
-              </button>
             </div>
 
             <h2 className="text-2xl sm:text-3xl font-extrabold tracking-tight">

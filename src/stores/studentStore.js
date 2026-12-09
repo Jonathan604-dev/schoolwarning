@@ -146,3 +146,9 @@ export const useStudentStore = create((set, get) => ({
     }
   },
 }));
+
+if (typeof window !== "undefined") {
+  window.addEventListener("GSN_auth_logout", () => {
+    useStudentStore.setState({ students: [], loading: false, refreshing: false, error: null });
+  });
+}

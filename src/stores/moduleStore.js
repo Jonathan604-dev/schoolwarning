@@ -124,3 +124,9 @@ export const useModuleStore = create((set, get) => ({
     }
   },
 }));
+
+if (typeof window !== "undefined") {
+  window.addEventListener("GSN_auth_logout", () => {
+    useModuleStore.setState({ modules: [], loading: false, refreshing: false, error: null });
+  });
+}

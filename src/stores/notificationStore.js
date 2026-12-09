@@ -46,3 +46,9 @@ export const useNotificationStore = create((set, get) => ({
     set({ notifications: get().notifications.map((n) => ({ ...n, read: true })) });
   },
 }));
+
+if (typeof window !== "undefined") {
+  window.addEventListener("GSN_auth_logout", () => {
+    useNotificationStore.setState({ notifications: [], loading: false });
+  });
+}

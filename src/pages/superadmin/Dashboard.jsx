@@ -13,7 +13,6 @@ import {
   Megaphone,
   ShieldAlert,
   Calendar,
-  RefreshCw,
   Wifi,
   WifiOff,
   ArrowRight,
@@ -120,7 +119,6 @@ export default function Dashboard() {
 
   const [dashData, setDashData] = useState(() => readDashCache(cacheKey));
   const [loading, setLoading] = useState(() => !readDashCache(cacheKey));
-  const [refreshing, setRefreshing] = useState(false);
   const [socketConnected, setSocketConnected] = useState(() => Boolean(socket.connected));
 
   const fetchPlatformData = useCallback(
@@ -133,8 +131,7 @@ export default function Dashboard() {
         if (!silent) return;
       }
 
-      if (silent || cached) setRefreshing(true);
-      else setLoading(true);
+      if (!silent && !cached) setLoading(true);
 
       try {
         const res = await analyticsAPI.getSuperAdminDashboard(attPeriod);
@@ -148,7 +145,6 @@ export default function Dashboard() {
         }
       } finally {
         setLoading(false);
-        setRefreshing(false);
       }
     },
     [uid, attPeriod, cacheKey]
@@ -266,15 +262,6 @@ export default function Dashboard() {
                 {socketConnected ? <Wifi className="h-3 w-3" /> : <WifiOff className="h-3 w-3" />}
                 {socketConnected ? "Live Sync Connected" : "Offline"}
               </span>
-              <button
-                type="button"
-                onClick={() => fetchPlatformData({ silent: true, bustCache: true })}
-                disabled={refreshing}
-                className="inline-flex items-center gap-1 rounded-full bg-white/15 hover:bg-white/25 px-2.5 py-0.5 text-[10px] font-bold transition-colors cursor-pointer disabled:opacity-60"
-              >
-                <RefreshCw className={`h-3 w-3 ${refreshing ? "animate-spin" : ""}`} />
-                {refreshing ? "Syncing..." : "Refresh"}
-              </button>
             </div>
 
             <h2 className="text-2xl sm:text-3xl font-extrabold tracking-tight">

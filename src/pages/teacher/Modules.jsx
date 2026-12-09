@@ -13,7 +13,6 @@ import {
   Eye,
   Edit2,
   Search,
-  RefreshCw,
   Wifi,
   WifiOff,
   UserPlus,
@@ -73,7 +72,7 @@ function ModulesSkeleton() {
 }
 
 export default function Modules() {
-  const { modules, fetchModules, addModule, updateModule, deleteModule, loading, refreshing } =
+  const { modules, fetchModules, addModule, updateModule, deleteModule, loading } =
     useModuleStore();
   const user = useAuthStore((s) => s.user);
 
@@ -275,16 +274,6 @@ export default function Modules() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={() => fetchModules({ silent: true, bustCache: true })}
-            disabled={refreshing}
-            className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-border bg-card px-3 text-xs font-semibold text-foreground hover:bg-accent cursor-pointer disabled:opacity-60"
-            title="Refresh classes from database"
-          >
-            <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? "animate-spin" : ""}`} /> Refresh
-          </button>
-
           <button
             type="button"
             onClick={openCreateModal}

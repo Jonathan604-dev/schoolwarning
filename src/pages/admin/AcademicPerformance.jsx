@@ -2,7 +2,6 @@ import { useEffect, useState, useMemo, useCallback } from "react";
 import {
   TrendingUp,
   Search,
-  RefreshCw,
   Wifi,
   WifiOff,
   Download,
@@ -53,13 +52,11 @@ export default function AdminAcademicPerformance() {
   const {
     students,
     loading: studentsLoading,
-    refreshing: studentsRefreshing,
     fetchStudents,
   } = useStudentStore();
   const {
     modules,
     loading: modulesLoading,
-    refreshing: modulesRefreshing,
     fetchModules,
   } = useModuleStore();
 
@@ -213,7 +210,6 @@ export default function AdminAcademicPerformance() {
 
   const passLimit = thresholds?.gpaWarningLimit ?? 60;
   const isInitialLoading = (studentsLoading || modulesLoading) && students.length === 0;
-  const isRefreshing = studentsRefreshing || modulesRefreshing;
 
   return (
     <div className="space-y-6 pb-8">
@@ -240,14 +236,6 @@ export default function AdminAcademicPerformance() {
         </div>
 
         <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={() => syncAll({ silent: true, bustCache: true })}
-            disabled={isRefreshing}
-            className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-border bg-card px-3 text-xs font-semibold text-foreground hover:bg-muted cursor-pointer disabled:opacity-50"
-          >
-            <RefreshCw className={`h-3.5 w-3.5 ${isRefreshing ? "animate-spin" : ""}`} /> Refresh
-          </button>
           <button
             type="button"
             onClick={exportCsv}

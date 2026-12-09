@@ -14,7 +14,6 @@ import {
   Save,
   Shield,
   Loader2,
-  RefreshCw,
   Wifi,
   WifiOff,
   BookOpen,
@@ -120,7 +119,6 @@ export default function Profile() {
     () => readCached(cacheKey)?.departments || []
   );
   const [loadingProfile, setLoadingProfile] = useState(() => !readCached(cacheKey));
-  const [refreshing, setRefreshing] = useState(false);
   const [socketConnected, setSocketConnected] = useState(() => Boolean(socket.connected));
 
   const [savedSnapshot, setSavedSnapshot] = useState(() => mapProfileToForm(user));
@@ -152,8 +150,7 @@ export default function Profile() {
         if (!silent) return;
       }
 
-      if (silent || cached) setRefreshing(true);
-      else setLoadingProfile(true);
+      if (!silent && !cached) setLoadingProfile(true);
 
       try {
         const [meRes, deptRes] = await Promise.all([
@@ -184,7 +181,6 @@ export default function Profile() {
         }
       } finally {
         setLoadingProfile(false);
-        setRefreshing(false);
       }
     },
     [cacheKey, user?.role]
@@ -422,20 +418,6 @@ export default function Profile() {
             Update your personal details, department, contact phone, profile photo, and password directly in the database.
           </p>
         </div>
-
-        <button
-          type="button"
-          onClick={() => {
-            syncProfile({ silent: true, bustCache: true });
-            if (user?.role === ROLES.TEACHER) {
-              fetchModules({ silent: true, bustCache: true });
-            }
-          }}
-          disabled={refreshing}
-          className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-border bg-card px-3 text-xs font-semibold text-foreground hover:bg-muted disabled:opacity-50 cursor-pointer self-start sm:self-center"
-        >
-          <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? "animate-spin" : ""}`} /> Refresh
-        </button>
       </div>
 
       {loadingProfile && !user ? (

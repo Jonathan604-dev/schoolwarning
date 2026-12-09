@@ -20,7 +20,6 @@ import {
   Edit2,
   Lock,
   Loader2,
-  RefreshCw,
   Wifi,
   WifiOff,
   ClipboardCheck,
@@ -107,7 +106,6 @@ export default function StudentDetail() {
 
   const [student, setStudent] = useState(() => readCachedStudent(uid, id));
   const [loading, setLoading] = useState(() => !readCachedStudent(uid, id));
-  const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState(null);
   const [socketConnected, setSocketConnected] = useState(() => Boolean(socket.connected));
 
@@ -156,9 +154,7 @@ export default function StudentDetail() {
           setLoading(false);
         }
       }
-      if (silent || student) {
-        setRefreshing(true);
-      } else {
+      if (!silent && !student) {
         setLoading(true);
       }
       if (!silent) setError(null);
@@ -183,7 +179,6 @@ export default function StudentDetail() {
         }
       } finally {
         setLoading(false);
-        setRefreshing(false);
       }
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -523,16 +518,6 @@ export default function StudentDetail() {
           >
             <Download className="h-3.5 w-3.5" />
             Export CSV
-          </button>
-
-          <button
-            type="button"
-            onClick={() => loadStudent({ silent: true, force: true })}
-            disabled={refreshing}
-            className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-border bg-card px-3 text-xs font-semibold text-foreground hover:bg-muted disabled:opacity-60 cursor-pointer"
-          >
-            <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? "animate-spin" : ""}`} />
-            Refresh
           </button>
 
           <span className="text-xs font-bold text-muted-foreground uppercase font-mono">

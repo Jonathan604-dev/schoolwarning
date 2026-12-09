@@ -11,7 +11,6 @@ import {
   X,
   CheckCircle2,
   Lock,
-  RefreshCw,
   Wifi,
   WifiOff,
   Download,
@@ -157,7 +156,6 @@ export default function TeacherParents() {
   const {
     students,
     loading: studentsLoading,
-    refreshing: studentsRefreshing,
     fetchStudents,
     intervene,
   } = useStudentStore();
@@ -165,13 +163,11 @@ export default function TeacherParents() {
   const {
     modules,
     loading: modulesLoading,
-    refreshing: modulesRefreshing,
     fetchModules,
   } = useModuleStore();
 
   const [parents, setParents] = useState(() => readParentsCache(cacheKey) || []);
   const [loadingParents, setLoadingParents] = useState(() => !readParentsCache(cacheKey));
-  const [refreshingParents, setRefreshingParents] = useState(false);
   const [socketConnected, setSocketConnected] = useState(() => Boolean(socket.connected));
 
   // Filters
@@ -205,8 +201,7 @@ export default function TeacherParents() {
         if (!silent) return;
       }
 
-      if (silent || cached) setRefreshingParents(true);
-      else setLoadingParents(true);
+      if (!silent && !cached) setLoadingParents(true);
 
       try {
         const res = await parentAPI.getAll();
@@ -220,7 +215,6 @@ export default function TeacherParents() {
         }
       } finally {
         setLoadingParents(false);
-        setRefreshingParents(false);
       }
     },
     [cacheKey]
@@ -459,7 +453,6 @@ export default function TeacherParents() {
 
   const isInitialLoading =
     (loadingParents || studentsLoading || modulesLoading) && parents.length === 0;
-  const isRefreshing = refreshingParents || studentsRefreshing || modulesRefreshing;
 
   return (
     <div className="space-y-6 pb-8">
@@ -488,15 +481,6 @@ export default function TeacherParents() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={() => syncAll({ silent: true, bustCache: true })}
-            disabled={isRefreshing}
-            className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-border bg-card px-3 text-xs font-semibold text-foreground hover:bg-muted disabled:opacity-50 cursor-pointer"
-          >
-            <RefreshCw className={`h-3.5 w-3.5 ${isRefreshing ? "animate-spin" : ""}`} /> Refresh
-          </button>
-
           <button
             type="button"
             onClick={handleExportCsv}

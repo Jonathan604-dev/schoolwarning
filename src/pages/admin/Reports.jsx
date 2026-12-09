@@ -1,5 +1,5 @@
 import { useState, useEffect } from "react";
-import { FileText, Download, RefreshCw, Check, Info, Sparkles, BarChart2, Loader2 } from "lucide-react";
+import { FileText, Download, Check, Info, Sparkles, BarChart2, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { studentAPI } from "@/lib/api";
 
@@ -153,14 +153,6 @@ Generated dynamically by G.S NYAGATARE AI retention intelligence engine.
           <h1 className="text-2xl font-bold tracking-tight text-foreground">School Reports & Statistics</h1>
           <p className="text-sm text-muted-foreground">Generate school-wide attendance, academic performance, early-warning, and parent engagement reports for G.S NYAGATARE.</p>
         </div>
-        <button
-          onClick={fetchReportsData}
-          disabled={loading}
-          className="inline-flex h-9 items-center justify-center gap-1.5 rounded-md border border-border bg-card px-3 text-xs font-semibold hover:bg-accent transition-all cursor-pointer"
-        >
-          <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
-          Refresh
-        </button>
       </div>
 
       {/* Advisory Alert */}
@@ -201,7 +193,7 @@ Generated dynamically by G.S NYAGATARE AI retention intelligence engine.
                 className="inline-flex h-9 items-center justify-center gap-2 rounded-md bg-primary px-4 text-xs font-semibold text-primary-foreground hover:bg-primary/90 transition-transform active:scale-95 disabled:opacity-50 cursor-pointer shadow-sm"
               >
                 {r.loading ? (
-                  <RefreshCw className="h-3.5 w-3.5 animate-spin" />
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
                 ) : (
                   <Download className="h-3.5 w-3.5" />
                 )}

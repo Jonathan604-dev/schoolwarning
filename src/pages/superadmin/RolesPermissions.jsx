@@ -85,13 +85,6 @@ export default function RolesPermissions() {
         </div>
         <div className="flex gap-2">
           <button
-            onClick={loadMatrix}
-            disabled={loading}
-            className="inline-flex h-9 items-center gap-2 rounded-md border border-border bg-card px-3.5 text-xs font-semibold text-foreground hover:bg-muted cursor-pointer"
-          >
-            <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} /> Refresh
-          </button>
-          <button
             onClick={handleSave}
             disabled={saving || loading}
             className="inline-flex h-9 items-center gap-2 rounded-md bg-[color:var(--uk-blue)] px-4 text-xs font-semibold text-white hover:bg-[color:var(--uk-blue)]/90 disabled:opacity-60 cursor-pointer shadow-sm"

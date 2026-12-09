@@ -4,7 +4,6 @@ import {
   Calendar,
   Loader2,
   Search,
-  RefreshCw,
   Wifi,
   WifiOff,
   Plus,
@@ -122,7 +121,6 @@ export default function TeacherAnnouncements() {
     () => readAnnouncementsCache(cacheKey) || []
   );
   const [loading, setLoading] = useState(() => !readAnnouncementsCache(cacheKey));
-  const [refreshing, setRefreshing] = useState(false);
   const [socketConnected, setSocketConnected] = useState(() => Boolean(socket.connected));
 
   // Search & filter
@@ -146,8 +144,7 @@ export default function TeacherAnnouncements() {
         if (!silent) return;
       }
 
-      if (silent || cached) setRefreshing(true);
-      else setLoading(true);
+      if (!silent && !cached) setLoading(true);
 
       try {
         const res = await announcementAPI.getAll();
@@ -161,7 +158,6 @@ export default function TeacherAnnouncements() {
         }
       } finally {
         setLoading(false);
-        setRefreshing(false);
       }
     },
     [cacheKey]
@@ -349,15 +345,6 @@ export default function TeacherAnnouncements() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={() => syncAll({ silent: true, bustCache: true })}
-            disabled={refreshing}
-            className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-border bg-card px-3 text-xs font-semibold text-foreground hover:bg-muted disabled:opacity-50 cursor-pointer"
-          >
-            <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? "animate-spin" : ""}`} /> Refresh
-          </button>
-
           <button
             type="button"
             onClick={openCreateModal}

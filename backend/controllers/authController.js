@@ -270,3 +270,15 @@ export const changePassword = async (req, res, next) => {
   }
 };
 
+/**
+ * @desc    Log sign-out event
+ * @route   POST /api/auth/logout
+ * @access  Private
+ */
+export const logoutUser = async (_req, res) => {
+  return res.status(200).json({
+    success: true,
+    message: "Signed out successfully.",
+  });
+};
+

@@ -2,7 +2,6 @@ import { useEffect, useState, useMemo, useCallback } from "react";
 import {
   FileText,
   Download,
-  RefreshCw,
   Lock,
   BookOpen,
   Wifi,
@@ -137,14 +136,12 @@ export default function TeacherReports() {
   const {
     students,
     loading: studentsLoading,
-    refreshing: studentsRefreshing,
     fetchStudents,
   } = useStudentStore();
 
   const {
     modules,
     loading: modulesLoading,
-    refreshing: modulesRefreshing,
     fetchModules,
   } = useModuleStore();
 
@@ -155,7 +152,6 @@ export default function TeacherReports() {
   const [auxLoading, setAuxLoading] = useState(
     () => !readCached(interventionsKey) || !readCached(settingsKey)
   );
-  const [refreshingAux, setRefreshingAux] = useState(false);
   const [socketConnected, setSocketConnected] = useState(() => Boolean(socket.connected));
 
   // Report Filters
@@ -179,8 +175,7 @@ export default function TeacherReports() {
         return;
       }
 
-      if (silent) setRefreshingAux(true);
-      else setAuxLoading(true);
+      if (!silent) setAuxLoading(true);
 
       try {
         const [intRes, cfgRes] = await Promise.all([
@@ -207,7 +202,6 @@ export default function TeacherReports() {
         }
       } finally {
         setAuxLoading(false);
-        setRefreshingAux(false);
       }
     },
     [interventionsKey, settingsKey]
@@ -546,8 +540,6 @@ export default function TeacherReports() {
     (studentsLoading || modulesLoading || auxLoading) &&
     students.length === 0 &&
     modules.length === 0;
-  const isRefreshing =
-    studentsRefreshing || modulesRefreshing || refreshingAux;
 
   return (
     <div className="space-y-6 pb-8">
@@ -574,15 +566,6 @@ export default function TeacherReports() {
             Generate attendance, marks, warning, and guardian contact exports from live database records.
           </p>
         </div>
-
-        <button
-          type="button"
-          onClick={() => syncAll({ silent: true, bustCache: true })}
-          disabled={isRefreshing}
-          className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-border bg-card px-3 text-xs font-semibold text-foreground hover:bg-muted disabled:opacity-50 cursor-pointer self-start sm:self-center"
-        >
-          <RefreshCw className={`h-3.5 w-3.5 ${isRefreshing ? "animate-spin" : ""}`} /> Refresh
-        </button>
       </div>
 
       <div className="flex items-center gap-2 rounded-xl border border-primary/20 bg-primary/5 p-3.5 text-xs text-muted-foreground">
