@@ -3,6 +3,7 @@ import { Building2, Phone, MapPin, FolderOpen, User, PlusCircle, Edit2, Trash2, 
 import { toast } from "sonner";
 import { departmentAPI, settingsAPI } from "@/lib/api";
 import { useAuthStore } from "@/stores/authStore";
+import TermsCard from "@/components/shared/TermsCard";
 
 export default function ManageCampus() {
   const { user } = useAuthStore();
@@ -215,6 +216,8 @@ export default function ManageCampus() {
           School Administrator (Head Teacher) configuration for G.S NYAGATARE departments, school contact info, and school-approved attendance & academic warning thresholds.
         </p>
       </div>
+
+      <TermsCard />
 
       {/* School-Approved Early Warning Thresholds */}
       <div className="rounded-xl border border-border bg-card p-5 shadow-sm space-y-4">

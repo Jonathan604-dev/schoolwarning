@@ -33,6 +33,7 @@ import { toast } from "sonner";
 import { useAuthStore } from "@/stores/authStore";
 import { studentAPI } from "@/lib/api";
 import { socket } from "@/lib/socket";
+import TermHistory from "@/components/shared/TermHistory";
 
 const CACHE_TTL_MS = 60_000;
 
@@ -1165,6 +1166,8 @@ export default function StudentDetail() {
               </div>
             )}
           </div>
+
+          <TermHistory rows={student.termHistory} />
 
           {/* Recent Roll-Call History */}
           <div className="rounded-xl border border-border bg-card p-5 shadow-sm space-y-4">

@@ -82,6 +82,8 @@ export function registerParentPortal(router, { readDb, writeDb, emitChange, appe
       child: {
         ...summary(child),
         attendanceSummary: student.attendanceSummary,
+        currentTerm: student.currentTerm,
+        termHistory: student.termHistory,
         recentAttendance: student.recentAttendance.map((a) => ({ id: a.id, date: a.date, subject: a.moduleName, status: a.status })),
         subjects: student.enrolledModules.map((m) => ({
           id: m.id,

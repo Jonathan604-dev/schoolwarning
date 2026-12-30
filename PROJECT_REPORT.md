@@ -18,6 +18,9 @@
    - 2.4 Frontend Engineering, Zustand State, & Styling Design System
    - 2.5 The Dual AI Risk Engine & Memory Cache Management
    - 2.6 Deployment Pipeline & Operational Keep-Alive Strategy
+   - 2.7 SMS Notifications
+   - 2.8 Testing
+   - 2.9 Known Limitations
 
 ---
 
@@ -32,7 +35,8 @@ This platform bridges the gap between daily school records (daily roll call atte
 * **Proactive Interventions:** Transitioning from end-of-term reviews to early attendance and academic alerts.
 * **Unified School Oversight:** Providing centralized management of secondary school sections, classes, subjects, teachers, parents, and student profiles.
 * **Role-Based Workspaces:** Dedicated environments tailored to **Super Admin**, **Head Teacher**, and **Teacher at Secondary School**.
-* **Open Accessibility:** A public enrollment portal where students can verify and update their subject enrollment, plus SMS outreach for parents without smartphones.
+* **Open Accessibility:** An enrollment page where students use their registration number and a PIN, a parent portal in Kinyarwanda and English, and SMS outreach for parents without smartphones.
+* **Results by Term:** Attendance and marks are kept separately for each school term, so progress can be compared over time.
 
 ---
 
@@ -99,13 +103,20 @@ The system defines core user personas at **G.S NYAGATARE Secondary School**, eac
   * Entering CAT and examination marks and monitoring learner academic progress.
   * Reviewing early warnings before parent SMS dispatch, logging parent calls/meetings/academic guidance, responding to parent feedback, and exporting class/subject reports.
 
-### 🎓 4. Public Student Enrollment
-* **Target Audience:** Enrolled G.S NYAGATARE Early Warning System students.
-* **Oversight:** Accessible via secure Registration Number or Student ID check (no account creation required).
+### 👪 4. Parent / Guardian
+* **Target Audience:** Parents and guardians of enrolled students.
+* **Oversight:** Only their own children. The Head Teacher creates the account, and the parent signs in with a phone number and password.
 * **Key Tasks:**
-  * Verifying personal details and department alignment.
-  * Reviewing and selecting modules for the current academic semester.
-  * Enrolling in modules matching the student's academic level (e.g., Year 1, Year 2).
+  * Viewing each child's attendance, marks by subject, and results by term.
+  * Explaining an absence, asking for a meeting, or writing to the school.
+  * Choosing the language (Kinyarwanda or English) and whether to receive SMS.
+
+### 🎓 5. Student Enrollment
+* **Target Audience:** Enrolled students of G.S NYAGATARE.
+* **Oversight:** No account is needed. The student enters a registration number and a 6-digit PIN given by the school. Marks, attendance and family details are not shown on this page.
+* **Key Tasks:**
+  * Checking their name and class.
+  * Choosing their subjects.
 
 ---
 
@@ -122,7 +133,7 @@ The primary business value of the platform is realized through a standardized, f
 ```
 
 1. **Detection (Automated Risk Flagging):**
-   A student's attendance drops below 80%, or a low CAT mark is recorded. The system's rules engine automatically updates the student's status to **Medium** or **High** risk.
+   When attendance or marks are saved, the system recalculates the student's risk as **Low**, **Medium** or **High**. Alerts to parents use the limits set by the Head Teacher (80% attendance and 60% marks by default).
 2. **Evaluation (Contextual Analysis):**
    The teacher or campus admin opens the student's detail profile. The dashboard displays a consolidated view of academic performance, payment history, disciplinary records, and AI-generated insights. The AI module highlights the key factors behind the risk level (e.g., *“High risk due to 55% attendance, though grades remain passing at 72%.”*).
 3. **Intervention (Action Dispatch):**
@@ -142,6 +153,8 @@ To scale the platform's impact, the G.S NYAGATARE Early Warning System can expan
   Integrating physical biometric logs (e.g., fingerprint or facial scanners at lecture halls) directly with the Express API. This removes manual attendance entry and provides real-time attendance tracking.
 * **LMS Integration:**
   Connecting with existing learning management systems (e.g., Moodle) to automatically sync online activity, assignment submissions, and forum participation.
+* **Class Promotion:**
+  Moving students to their next class automatically at the start of a new academic year.
 * **Student-Facing Mobile Dashboard:**
   A mobile application for students to track their attendance, check grade breakdowns, review tuition payments, and receive direct notifications from lecturers.
 * **Financial Payment Integration:**
@@ -209,138 +222,116 @@ The system uses a decoupled, three-tier architecture designed to be lightweight 
 ---
 
 ## 2.2 Database Schema & Logical Data Model
-The PostgreSQL schema uses primary keys, unique indices, foreign key references, and cascade triggers to maintain data integrity across campuses.
+The school's data is stored as **one JSON document**. In production it is saved in a PostgreSQL table on Neon. During development it can be a local file. Both use the same code.
+
+| Table | Purpose |
+| :--- | :--- |
+| `app_state` | One row with the current data (`data`), a `version` number, and `updated_at` |
+| `app_state_backups` | A daily copy of the data (the last 14 are kept) and a copy made before each import |
+
+**Why this design:** the system serves one school with a few hundred students, so the whole document is small and can be saved safely in one step. The cost is that large SQL reports are harder and the design does not suit many schools. An earlier design with one table per entity is still in the code (`STORAGE_MODE=relational`), but it has fewer features.
+
+### Logical data model
+These are the main collections inside the document and how they are linked:
 
 ```mermaid
 erDiagram
     users {
-        VARCHAR_50 id PK
-        VARCHAR_100 name
-        VARCHAR_150 email UK
-        VARCHAR_255 password_hash
-        VARCHAR_50 role
-        VARCHAR_100 campus
-        VARCHAR_100 department
-        VARCHAR_50 phone
-        VARCHAR_255 avatar_url
-        BOOLEAN is_first_login
-        TIMESTAMP created_at
+        string id PK
+        string email
+        string phone
+        string role "SUPER_ADMIN, CAMPUS_ADMIN, TEACHER, PARENT"
+        string password_hash
+        string parentId FK "parents only"
     }
-
-    campuses {
-        VARCHAR_50 id PK
-        VARCHAR_150 name
-        VARCHAR_50 code UK
-        VARCHAR_200 location
-        VARCHAR_50 phone
-        VARCHAR_150 email
-        VARCHAR_255 website
-        TEXT description
-        VARCHAR_50 status
-        VARCHAR_50 admin_id FK
-        DATE established
-        TIMESTAMP created_at
-        TIMESTAMP updated_at
+    parents {
+        string id PK
+        string name
+        string phone
+        string preferredLanguage
+        boolean smsConsent
     }
-
-    departments {
-        VARCHAR_50 id PK
-        VARCHAR_150 name
-        VARCHAR_50 code UK
-        VARCHAR_150 head
-        VARCHAR_100 campus
-        TIMESTAMP created_at
-    }
-
-    modules {
-        VARCHAR_50 id PK
-        VARCHAR_50 code UK
-        VARCHAR_150 name
-        VARCHAR_100 department
-        INTEGER enrolled
-        NUMERIC avg_attendance
-        NUMERIC avg_grade
-        INTEGER at_risk
-        VARCHAR_50 semester
-        NUMERIC max_cat
-        NUMERIC max_exam
-        VARCHAR_50 level
-        VARCHAR_50 created_by FK
-        TIMESTAMP created_at
-        TIMESTAMP updated_at
-    }
-
     students {
-        VARCHAR_50 id PK
-        VARCHAR_100 name
-        VARCHAR_150 email UK
-        VARCHAR_100 department
-        NUMERIC attendance
-        NUMERIC avg_grade
-        VARCHAR_50 risk_level
-        NUMERIC confidence_score
-        VARCHAR_50 module_id FK
-        NUMERIC cat_mark
-        NUMERIC exam_mark
-        VARCHAR_50 discipline
-        VARCHAR_50 level
-        VARCHAR_50 reg_no UK
-        TEXT ai_description
-        TEXT ai_recommendations
-        INTEGER discipline_score
-        INTEGER fees_paid_percent
-        TIMESTAMP created_at
-        TIMESTAMP updated_at
+        string id PK
+        string regNo UK
+        string name
+        string level
+        string moduleId FK
+        string parentId FK
+        number attendance
+        number avgGrade
+        string riskLevel
     }
-
-    student_enrollments {
-        VARCHAR_50 id PK
-        VARCHAR_50 student_id FK
-        VARCHAR_50 module_id FK
-        TIMESTAMP created_at
+    modules {
+        string id PK
+        string code UK
+        string name
+        string teacherId FK
+        number maxCat
+        number maxExam
     }
-
+    enrollments {
+        string studentId FK
+        string moduleId FK
+    }
+    terms {
+        string id PK
+        string name
+        string academicYear
+        date startDate
+        date endDate
+    }
+    sessions {
+        string id PK
+        string moduleId FK
+        date date
+    }
+    attendanceRecords {
+        string id PK
+        string sessionId FK
+        string moduleId FK
+        map attendanceMap "student to status"
+    }
+    assessments {
+        string id PK
+        string moduleId FK
+        string type
+        number maxMarks
+        date date
+        map scores "student to mark"
+    }
     interventions {
-        VARCHAR_50 id PK
-        VARCHAR_50 student_id FK
-        VARCHAR_100 type
-        TEXT note
-        VARCHAR_50 status
-        DATE date
-        TIMESTAMP created_at
+        string id PK
+        string studentId FK
+        string type
+        string status
+    }
+    notificationLogs {
+        string id PK
+        string studentId FK
+        string parentId FK
+        string channel "SMS or EMAIL"
+        string status
     }
 
-    retention_monthly_trends {
-        SERIAL id PK
-        VARCHAR_20 month
-        NUMERIC retention_rate
-        INTEGER high_risk_flags
-    }
-
-    users ||--o| campuses : "manages"
-    users ||--o| modules : "teaches"
-    campuses ||--o{ departments : "contains"
-    modules ||--o{ students : "links primary"
-    students ||--o{ student_enrollments : "enrolls"
-    modules ||--o{ student_enrollments : "has"
-    students ||--o{ interventions : "undergoes"
+    users |o--o| parents : "signs in as"
+    users ||--o{ modules : "teaches"
+    parents ||--o{ students : "is responsible for"
+    students ||--o{ enrollments : "has"
+    modules ||--o{ enrollments : "has"
+    modules ||--o{ sessions : "holds"
+    sessions ||--o| attendanceRecords : "is recorded in"
+    modules ||--o{ assessments : "has"
+    students ||--o{ interventions : "receives"
+    students ||--o{ notificationLogs : "is the subject of"
 ```
 
-### Table Definitions & Data Integrity Rules:
-1. **`users`:** Holds user profiles for administrators and teachers.
-   * `email` is enforced as unique.
-   * `is_first_login` defaults to `TRUE` to prompt password changes on initial access.
-2. **`modules`:** Academic classes and subjects scheduled at G.S NYAGATARE Secondary School.
-   * `created_by` references `users.id` with `ON DELETE SET NULL`.
-   * Enforces average calculations (`avg_attendance`, `avg_grade`) as decimal fields.
-3. **`students`:** The primary table for retention metrics.
-   * `reg_no` is unique.
-   * Holds performance metrics (`attendance`, `avg_grade`, `cat_mark`, `exam_mark`) along with behavior logs (`discipline_score`) and financial status (`fees_paid_percent`).
-   * Caches AI outputs (`ai_description`, `ai_recommendations`) in text/JSON formats to optimize system performance.
-4. **`student_enrollments`:** A junction table supporting many-to-many relationships.
-   * Configures a unique composite key index `UNIQUE(student_id, module_id)` to prevent duplicate course registrations.
-5. **`interventions`:** Tracks advising history and support services.
-   * Linked to `students.id` via `ON DELETE CASCADE`.
+### Data integrity rules
+1. **One change at a time.** Requests that change data wait for each other, so two teachers saving together do not erase each other's work.
+2. **Saved means saved.** The server confirms a change only after the database accepts it. If the database is unavailable, the user is told that the change was not saved.
+3. **Version check.** If another copy of the server has changed the data, the save is refused and the newer data is loaded.
+4. **Terms by date.** Attendance and marks belong to the term whose dates include them. Terms cannot overlap.
+5. **Results per subject.** Each subject keeps its own attendance and marks. The overall mark is the average of the student's subjects.
 
 ---
 
@@ -349,83 +340,55 @@ The backend is structured into clean layers that handle routing, middleware, dat
 
 ```text
 backend/
-├── config/
-│   ├── db.js             # Neon PG client setup
-│   └── initDb.js         # Schema creation and seed script
-├── controllers/          # Request/response logic
-│   ├── authController.js
-│   ├── studentController.js
-│   └── campusController.js
-├── middleware/           # Security, roles, and error handlers
-│   ├── auth.js
-│   └── errorHandler.js
-├── routes/               # API endpoint routing
-│   ├── authRoutes.js
-│   └── studentRoutes.js
-├── services/             # Core business logic services
-│   ├── aiService.js
-│   └── riskAnalysisService.js
+├── config/db.js                  # PostgreSQL connection
+├── middleware/
+│   ├── auth.js                   # Sign-in and role checks
+│   └── rateLimit.js              # Limits on sign-in and PIN attempts
+├── routes/
+│   ├── localFallbackRouter.js    # Main API
+│   └── localParentPortal.js      # Parent portal API
+├── services/
+│   ├── documentStore.js          # Saves data to PostgreSQL or a file
+│   ├── notificationQueue.js      # Sends SMS and email in the background
+│   ├── smsService.js             # Africa's Talking connection
+│   ├── riskAnalysisService.js    # Risk calculation
+│   └── aiService.js              # Groq AI connection
 ├── utils/
-│   └── cache.js          # In-memory cache implementation
-└── server.js             # HTTP and Socket.io server initialization
+│   ├── terms.js                  # School terms
+│   └── secret.js                 # PINs and passwords
+├── scripts/data.js               # Import and export of school data
+├── test/                         # Automated tests
+└── server.js                     # Starts the HTTP and Socket.io server
 ```
 
 ### Authentication & Authorization Middleware:
-Secure endpoint access is enforced using JSON Web Tokens (JWT) inside [auth.js](file:///c:/Users/HODALI%20ROGER/Documents/ukDroputretention/backend/middleware/auth.js):
+Each request carries a JSON Web Token (JWT). The `protect` function in `backend/middleware/auth.js` checks the token and then loads the user's current account, so a deactivated user loses access immediately. This is the main part of the code:
 
 ```javascript
-// Protect routes - Verifies JWT in Authorization Header
-export const protect = (req, res, next) => {
-  let token;
-  if (req.headers.authorization && req.headers.authorization.startsWith("Bearer")) {
-    token = req.headers.authorization.split(" ")[1];
-  }
-  if (!token) {
-    return res.status(401).json({
-      success: false,
-      message: "Not authorized to access this resource. No token provided.",
-    });
-  }
-  try {
-    const decoded = jwt.verify(token, process.env.JWT_SECRET || "uk_retention_secret");
-    req.user = decoded;
-    next();
-  } catch (error) {
-    return res.status(401).json({
-      success: false,
-      message: "Not authorized. Token verification failed or expired.",
-    });
-  }
-};
+const decoded = jwt.verify(token, getSecret());
+const account = await findUserById(decoded.id);
+if (!account || String(account.status || "active").toLowerCase() !== "active") {
+  return res.status(401).json({ success: false, message: "This account is no longer active." });
+}
+req.user = { ...decoded, role: account.role };
 
-// Restrict access to specific roles
-export const authorize = (...roles) => {
-  return (req, res, next) => {
-    if (!req.user || !roles.includes(req.user.role)) {
-      return res.status(403).json({
-        success: false,
-        message: `User role '${req.user?.role || "unknown"}' is not authorized to access this route.`,
-      });
-    }
-    next();
-  };
-};
+if (req.user.role === "PARENT" && !PARENT_ALLOWED.test(path)) {
+  return res.status(403).json({ success: false, message: "Parents can only access the parent portal." });
+}
 ```
+
+Other protections:
+* The `authorize` function limits each endpoint to certain roles, and teachers can open only their assigned classes.
+* Passwords are stored as bcrypt hashes. Enrollment PINs are stored as keyed hashes (HMAC-SHA256) and shown only once.
+* Sign-in is limited to 20 attempts, and PIN entry to 10 attempts per student, every 15 minutes.
+* In production the server refuses to start with a missing or default `JWT_SECRET`.
 
 ### Real-Time Update Broadcasting:
 To ensure dashboards update immediately without requiring manual browser refreshes, the application integrates `Socket.io` directly into the database lifecycle events.
-When a student record is updated, the controller fetches the new details and broadcasts a real-time event:
+When a record changes, the server tells connected browsers which record it was. It sends only the ID, not student details, and each browser then requests the data it is allowed to see:
 
 ```javascript
-// Emit real-time DB change event via Socket.io
-const io = req.app.get("io");
-if (io) {
-  io.emit("db_change", { 
-    type: "student_change", 
-    action: "update", 
-    data: updatedStudent 
-  });
-}
+io.emit("db_change", { type: "student_change", id: student.id });
 ```
 
 Connected frontend clients listen for this event and trigger UI updates automatically.
@@ -459,33 +422,23 @@ src/
 ```
 
 ### Global State Management (Zustand):
-Zustand is used to manage application state globally, handling user login details, student lists, module data, and real-time alerts. Below is the configuration for the authentication store:
+Zustand is used to manage application state globally, handling user login details, student lists, module data, and real-time alerts. Below is a shortened version of the authentication store:
 
 ```javascript
-import { create } from "zustand";
-
-export const useAuthStore = create((set) => ({
-  user: JSON.parse(localStorage.getItem("uk_user")) || null,
-  token: localStorage.getItem("uk_token") || null,
-  isAuthenticated: !!localStorage.getItem("uk_token"),
-  
-  login: (user, token) => {
-    localStorage.setItem("uk_user", JSON.stringify(user));
-    localStorage.setItem("uk_token", token);
-    set({ user, token, isAuthenticated: true });
-  },
-  
-  logout: () => {
-    localStorage.removeItem("uk_user");
-    localStorage.removeItem("uk_token");
-    set({ user: null, token: null, isAuthenticated: false });
-  },
-  
-  updateUser: (updatedUser) => {
-    localStorage.setItem("uk_user", JSON.stringify(updatedUser));
-    set({ user: updatedUser });
-  }
-}));
+export const useAuthStore = create(
+  persist(
+    (set) => ({
+      user: null,
+      token: null,
+      login: async (email, password) => {
+        const data = await authAPI.login(email, password);
+        set({ user: { ...data.user, role: data.user.role.toLowerCase() }, token: data.token });
+      },
+      logout: () => set({ user: null, token: null }),
+    }),
+    { name: "uk-auth" } // kept in the browser's local storage
+  )
+);
 ```
 
 ### Visual Design System (Tailwind CSS v4.0 & OKLCH Theme):
@@ -535,6 +488,7 @@ The platform uses a two-phase analysis pipeline to evaluate student dropout risk
   │   Modifiers applied:                                       │
   │   - Fees < 50% paid: +25 Risk                              │
   │   - Discipline < 70: +20 Risk                              │
+  │   Data that is not recorded is ignored, not counted as 0   │
   └─────────────────────────────┬──────────────────────────────┘
                                 │ Computed Score & Baseline Risk
                                 ▼
@@ -554,88 +508,38 @@ The platform uses a two-phase analysis pipeline to evaluate student dropout risk
    $$\text{Retention Score} = (\text{Attendance} \times 0.55) + (\text{Grade} \times 0.45)$$
    The base dropout probability is calculated as:
    $$\text{Base Probability} = 100 - \text{Retention Score}$$
-   This base probability is then adjusted with specific modifiers:
+   If only attendance or only marks have been recorded, that value carries the full weight. If neither has been recorded, the student stays at Low risk with a note that there is no data yet. This matters at the start of each term, when many records are still empty.
+
+   The base probability is then adjusted with specific modifiers. They apply only when the school has entered the information:
    * **Financial Penalties:** If tuition payments are below 50%, the risk score is increased by 25 points. If payments are between 50% and 75%, it is increased by 12 points.
    * **Disciplinary Penalties:** If the disciplinary score is below 70, the risk score is increased by 20 points. If it is between 70 and 85, it is increased by 10 points.
    
-   The final risk score is bounded between a minimum of 5% and a maximum of 98%.
+   The final risk score is bounded between a minimum of 5% and a maximum of 98%. A score of 70 or more is **High**, 40 to 69 is **Medium**, and below 40 is **Low**.
 
 2. **The Heuristic Pass (AI Analysis):**
    If a valid API key is configured, the system sends the student's metrics to the Groq Cloud service. The API parses the response to generate a structured JSON object containing a detailed description and specific intervention recommendations:
 
 ```javascript
-export const calculateStudentRisk = async (attendance, avgGrade, additionalMetrics = {}) => {
-  // Deterministic calculation
-  const retentionScore = (attendance * 0.55) + (avgGrade * 0.45);
-  let dropoutProbability = 100 - retentionScore;
-  
-  // Apply modifiers
-  const disciplineScore = additionalMetrics.disciplineScore ?? 82;
-  const feesPaidPercent = additionalMetrics.feesPaidPercent ?? 60;
-  if (disciplineScore < 70) dropoutProbability += 20;
-  if (feesPaidPercent < 50) dropoutProbability += 25;
-  
-  const finalScore = Math.min(Math.max(Math.round(dropoutProbability), 5), 98);
-  
-  // AI analysis fallback setup
-  let riskLevel = finalScore >= 70 ? "High" : finalScore >= 40 ? "Medium" : "Low";
-  let description = "Student is showing stable academic progression.";
-  let recommendations = ["Maintain current study habits"];
-  
-  // Call Groq API if key is available
-  const groqApiKey = process.env.GROQ_API_KEY;
-  if (groqApiKey) {
-    try {
-      const messages = [
-        { role: "system", content: "Analyze student risk and return JSON matching specifications." },
-        { role: "user", content: `Attendance: ${attendance}%, Grade: ${avgGrade}%, Fees: ${feesPaidPercent}%` }
-      ];
-      const aiResponse = await callGroq(messages);
-      if (aiResponse) {
-        return JSON.parse(aiResponse);
-      }
-    } catch (err) {
-      console.warn("AI processing error. Using local metrics:", err.message);
-    }
-  }
-  
-  return { confidenceScore: finalScore, riskLevel, analysis: { description, recommendations } };
-};
+// Shortened from backend/services/riskAnalysisService.js
+const attendanceWeight = !hasAttendance ? 0 : hasGrade ? 0.55 : 1;
+const gradeWeight = 1 - attendanceWeight;
+
+const retentionScore = normalizedAttendance * attendanceWeight + normalizedGrade * gradeWeight;
+let dropoutProbability = 100 - retentionScore;
+
+if (disciplineScore < 70) dropoutProbability += 20;
+else if (disciplineScore < 85) dropoutProbability += 10;
+
+if (feesPaidPercent < 50) dropoutProbability += 25;
+else if (feesPaidPercent < 75) dropoutProbability += 12;
+
+const finalScore = Math.round(Math.min(Math.max(dropoutProbability, 5), 98));
 ```
+
+If the AI service is not configured or does not answer, the system uses this calculation with standard advice. The weights and limits have not yet been validated against real dropout data.
 
 ### Memory Caching and Optimization:
-To keep database queries fast and limit external API costs, the system uses an in-memory caching layer with key-value storage:
-
-```javascript
-const cache = new Map();
-
-export const getCache = (key) => {
-  const item = cache.get(key);
-  if (!item) return null;
-  if (Date.now() > item.expiresAt) {
-    cache.delete(key);
-    return null;
-  }
-  return item.value;
-};
-
-export const setCache = (key, value, ttl = 300000) => { // 5 minutes default
-  cache.set(key, {
-    value,
-    expiresAt: Date.now() + ttl
-  });
-};
-
-export const invalidateCache = (prefix) => {
-  for (const key of cache.keys()) {
-    if (key.startsWith(prefix)) {
-      cache.delete(key);
-    }
-  }
-};
-```
-
-Whenever data is modified (such as registering a new student, logging an intervention, or updating student grades), the cache is invalidated to ensure the dashboard displays updated information.
+The server keeps the current data in memory, so reading a page does not wait for the database. Prepared lists and dashboards are also reused for up to 15 seconds. Every change clears them, so users see updated information after a save.
 
 ---
 
@@ -644,7 +548,7 @@ The platform is designed to deploy across popular cloud services, minimizing con
 
 ### Client Tier (Vercel):
 The frontend is built as a static application and optimized for hosting on Vercel. 
-To prevent `404 Not Found` errors when users refresh dashboard routes, the [vercel.json](file:///c:/Users/HODALI%20ROGER/Documents/ukDroputretention/vercel.json) file redirects all requests back to the main HTML entry point:
+To prevent `404 Not Found` errors when users refresh dashboard routes, the `vercel.json` file redirects all requests back to the main HTML entry point:
 
 ```json
 {
@@ -655,8 +559,8 @@ To prevent `404 Not Found` errors when users refresh dashboard routes, the [verc
 ```
 
 ### Application Tier (Render):
-The Express API server is containerized and hosted on Render. 
-On free-tier server instances, applications may go to sleep after 15 minutes of inactivity. To prevent delayed response times for initial requests, the server includes a self-pinging routine in `server.js` that keeps the application active during standard operating hours:
+The Express API server is designed to be hosted on Render. 
+On free-tier server instances, applications may go to sleep after 15 minutes of inactivity. To prevent delayed response times for initial requests, the server includes a self-pinging routine in `server.js` that keeps the application active:
 
 ```javascript
 // Self-ping interval to keep the Render container active (Method 2)
@@ -672,10 +576,10 @@ if (process.env.RENDER_EXTERNAL_URL) {
 ```
 
 ### Database Tier (Neon PostgreSQL):
-The PostgreSQL database runs in serverless clusters on Neon. To ensure secure connections, the Express server requires SSL and handles self-signed certificates:
+The PostgreSQL database runs on Neon. School data is copied into it once with `npm run db:import`, and `npm run db:export` saves a private copy. The connection is encrypted, but the server does not verify the database certificate; verifying it is a recommended improvement:
 
 ```javascript
-const client = new Client({
+const pool = new Pool({
   connectionString: process.env.DATABASE_URL,
   ssl: {
     rejectUnauthorized: false,
@@ -683,8 +587,41 @@ const client = new Client({
 });
 ```
 
-Using this architecture, the G.S NYAGATARE Early Warning System gets a secure, scalable, and cost-effective system that updates key metrics in real time.
+---
+
+## 2.7 SMS Notifications
+When a teacher saves attendance or marks, the system decides whether parents should be told. Messages are placed in a queue and sent in the background through **Africa's Talking**, so teachers do not wait.
+
+* **Language:** Kinyarwanda, English, or both, as the parent prefers.
+* **Consent:** a parent who has not agreed receives no SMS.
+* **Quiet hours:** SMS wait during the night (21:00 to 06:30 Kigali time by default).
+* **No repeats:** the same low-attendance or low-marks alert is not sent again within 7 days.
+* **Honest status:** each message is recorded as queued, sent, failed or not configured.
+
+---
+
+## 2.8 Testing
+The backend has 13 automated tests, run with `npm test`. They use temporary data and a simulated SMS provider. All 13 pass with file storage and with PostgreSQL. They cover:
+
+* access rules for teachers, administrators and parents, and deactivated accounts;
+* PIN enrollment and limits on attempts;
+* results per subject and per term;
+* SMS language, consent and repeated alerts;
+* risk calculation with missing data;
+* several people saving at the same time.
+
+Further checks on a temporary PostgreSQL database covered a server restart, a database failure, two servers running together, and import and export of data. The main new screens were also checked in a real browser, including the parent portal at phone size.
+
+---
+
+## 2.9 Known Limitations
+* SMS sending was tested with a simulated provider only. Real messages need an Africa's Talking account.
+* The Kinyarwanda texts must be reviewed by a fluent speaker before use.
+* The new storage was tested on a temporary PostgreSQL database, not yet on Neon and Render.
+* The system has not yet been evaluated with teachers and parents over a full term, so its effect on absenteeism and performance has not been measured.
+* Students are not moved to the next class automatically at the end of the year.
+* The design is intended for one school.
 
 ---
 **Report compiled with precision for the G.S NYAGATARE — Early Warning System.**
-*Date of Publication: June 19, 2026*
+*First published: June 19, 2026. Updated: December 30, 2026.*

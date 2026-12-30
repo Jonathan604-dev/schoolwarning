@@ -2,14 +2,30 @@ import { callGroq } from "./aiService.js";
 
 /**
  * Calculates retention risk level and scoring indicators based on academic records.
- * @param {number} attendance - Attendance percentage (0 to 100)
- * @param {number} avgGrade - Average Grade percentage (0 to 100)
+ * @param {number|null} attendance - Attendance percentage (0 to 100), null when not recorded yet
+ * @param {number|null} avgGrade - Average Grade percentage (0 to 100), null when not recorded yet
  * @param {object} additionalMetrics - Optional engagement factors
  * @returns {Promise<object>} Calculated risk indicators
  */
 export const calculateStudentRisk = async (attendance, avgGrade, additionalMetrics = {}) => {
-  const attendanceWeight = 0.55;
-  const gradeWeight = 0.45;
+  const hasAttendance = attendance !== null && attendance !== undefined;
+  const hasGrade = avgGrade !== null && avgGrade !== undefined;
+  if (!hasAttendance && !hasGrade) {
+    return {
+      confidenceScore: 5,
+      riskLevel: "Low",
+      evaluatedAt: new Date().toISOString(),
+      analysis: {
+        description: "No attendance or marks have been recorded yet, so risk cannot be assessed.",
+        recommendations: ["Record daily attendance", "Enter CAT and examination scores once available"],
+        factors: { attendanceRisk: "Not recorded", gradeRisk: "Not recorded" },
+      },
+    };
+  }
+
+  // When only one of the two is recorded it carries the full weight; missing is not zero.
+  const attendanceWeight = !hasAttendance ? 0 : hasGrade ? 0.55 : 1;
+  const gradeWeight = 1 - attendanceWeight;
 
   // Normalizing scores
   const normalizedAttendance = Math.min(Math.max(attendance, 0), 100);
@@ -22,8 +38,9 @@ export const calculateStudentRisk = async (attendance, avgGrade, additionalMetri
   let dropoutProbability = 100 - retentionScore;
 
   // Apply modifiers for additional factors (discipline and fees paid progress)
-  const disciplineScore = additionalMetrics.disciplineScore !== undefined ? parseInt(additionalMetrics.disciplineScore) : 82;
-  const feesPaidPercent = additionalMetrics.feesPaidPercent !== undefined ? parseInt(additionalMetrics.feesPaidPercent) : 60;
+  // Not recorded gives NaN, which adds nothing.
+  const disciplineScore = parseInt(additionalMetrics.disciplineScore);
+  const feesPaidPercent = parseInt(additionalMetrics.feesPaidPercent);
 
   if (disciplineScore < 70) dropoutProbability += 20;
   else if (disciplineScore < 85) dropoutProbability += 10;
@@ -39,8 +56,8 @@ export const calculateStudentRisk = async (attendance, avgGrade, additionalMetri
   let riskLevel = "Low";
   let description = "Student is showing stable academic progression and strong campus attendance.";
   let recommendations = ["Maintain current study habits", "Continue attending regular lectures"];
-  let attendanceRisk = normalizedAttendance < 80 ? "Critical factor" : "Normal";
-  let gradeRisk = normalizedGrade < 60 ? "Critical factor" : "Normal";
+  let attendanceRisk = !hasAttendance ? "Not recorded" : normalizedAttendance < 80 ? "Critical factor" : "Normal";
+  let gradeRisk = !hasGrade ? "Not recorded" : normalizedGrade < 60 ? "Critical factor" : "Normal";
 
   if (finalScore >= 70) {
     riskLevel = "High";
@@ -62,7 +79,7 @@ export const calculateStudentRisk = async (attendance, avgGrade, additionalMetri
 
   // Try calling Groq AI service for a live, professional analysis
   const groqApiKey = process.env.GROQ_API_KEY;
-  if (groqApiKey && groqApiKey !== "your_groq_api_key_here") {
+  if (!additionalMetrics.skipAi && groqApiKey && groqApiKey !== "your_groq_api_key_here") {
     const messages = [
       {
         role: "system",
@@ -86,11 +103,12 @@ Return ONLY a valid JSON block, no markdown formatting (like \`\`\`json), no con
       {
         role: "user",
         content: `Student Profile:
-Attendance: ${normalizedAttendance}%
-Average Grade: ${normalizedGrade}%
+Calculated risk score (use this as confidenceScore): ${finalScore}
+Attendance: ${hasAttendance ? `${normalizedAttendance}%` : "not recorded yet, do not treat as low"}
+Average Grade: ${hasGrade ? `${normalizedGrade}%` : "not recorded yet, do not treat as low"}
 LMS Activity Count: ${additionalMetrics.lmsActivityCount || "N/A"}
-Disciplinary Conduct Score: ${disciplineScore}/100
-Tuition Fees Paid: ${feesPaidPercent}%
+Disciplinary Conduct Score: ${Number.isNaN(disciplineScore) ? "not recorded" : `${disciplineScore}/100`}
+Tuition Fees Paid: ${Number.isNaN(feesPaidPercent) ? "not recorded" : `${feesPaidPercent}%`}
 Level/Year: ${additionalMetrics.level || "Year 1"}`
       }
     ];

@@ -11,6 +11,7 @@ import { isSmsConfigured, normalizePhone, sendSms } from "../services/smsService
 import { createNotificationWorker, trimNotificationLogs } from "../services/notificationQueue.js";
 import { generatePin, getSecret, hashPin, pinMatches } from "../utils/secret.js";
 import { createFileStore } from "../services/documentStore.js";
+import { currentTerm, isInTerm, sortedTerms, termLabel, termOf, validateTerm } from "../utils/terms.js";
 import { registerParentPortal } from "./localParentPortal.js";
 import { DEFAULT_SYSTEM_SETTINGS, DEFAULT_ROLES_MATRIX } from "./settingsRoutes.js";
 
@@ -229,9 +230,17 @@ async function dispatchParentIssueAlerts(
 const isEnrolledIn = (db, stu, moduleId) =>
   stu.moduleId === moduleId || (db.enrollments || []).some((e) => e.studentId === stu.id && e.moduleId === moduleId);
 
-/** Attendance for one student from saved registers; pass moduleId for one subject, or null for all. */
-function computeAttendance(db, studentId, moduleId = null) {
-  const sessionIds = new Set((db.sessions || []).map((s) => s.id));
+/** Recalculate risk from what is really recorded. */
+const riskFor = (stu, options = {}) =>
+  calculateStudentRisk(
+    stu.attendanceRecorded === false ? null : Number(stu.attendance || 0),
+    stu.marksRecorded === false ? null : Number(stu.avgGrade || 0),
+    { disciplineScore: stu.disciplineScore, feesPaidPercent: stu.feesPaidPercent, level: stu.level, ...options }
+  );
+
+/** Attendance for one student in a term (current by default); pass moduleId for one subject, or null for all. */
+function computeAttendance(db, studentId, moduleId = null, term = currentTerm(db)) {
+  const sessionIds = new Set((db.sessions || []).filter((s) => isInTerm(term, s.date)).map((s) => s.id));
   let weighted = 0;
   let count = 0;
   let absent = 0;
@@ -247,15 +256,15 @@ function computeAttendance(db, studentId, moduleId = null) {
   return count ? { attendance: Math.round((weighted / count) * 100), missedDays: absent } : null;
 }
 
-/** CAT/exam/total for one student in one subject, or null when nothing is recorded. */
-function computeMarks(db, studentId, mod) {
+/** CAT/exam/total for one student in one subject and term, or null when nothing is recorded. */
+function computeMarks(db, studentId, mod, term = currentTerm(db)) {
   const maxCat = Number(mod.maxCat || 40);
   const maxExam = Number(mod.maxExam || 60);
   const form = { earned: 0, max: 0 };
   const exam = { earned: 0, max: 0 };
   const summary = [];
   for (const a of db.assessments || []) {
-    if (a.moduleId !== mod.id) continue;
+    if (a.moduleId !== mod.id || !isInTerm(term, a.date)) continue;
     const raw = a.scores?.[studentId];
     if (raw === undefined || raw === null || raw === "") continue;
     const score = Number(raw);
@@ -278,6 +287,97 @@ function computeMarks(db, studentId, mod) {
   else avgGrade = Math.round((exam.earned / exam.max) * 100);
   return { cat, exam: examMark, avgGrade, summary };
 }
+
+/** Marks of each enrolled subject; the overall mark is the mean of the subjects. */
+function computeOverallMarks(db, stu) {
+  const perModule = db.modules
+    .filter((m) => isEnrolledIn(db, stu, m.id))
+    .map((m) => ({ moduleId: m.id, marks: computeMarks(db, stu.id, m) }))
+    .filter((x) => x.marks);
+  if (!perModule.length) return null;
+  // CAT/exam show the main subject.
+  const main = (perModule.find((x) => x.moduleId === stu.moduleId) || perModule[0]).marks;
+  return {
+    perModule,
+    cat: main.cat,
+    exam: main.exam,
+    avgGrade: meanGrade(perModule.map((x) => x.marks)),
+    summary: perModule.flatMap((x) => x.marks.summary),
+  };
+}
+
+const meanGrade = (marks) => Math.round(marks.reduce((sum, m) => sum + m.avgGrade, 0) / marks.length);
+
+/** One student's results in one term, from the saved records. */
+function resultsInTerm(db, stu, term) {
+  const att = computeAttendance(db, stu.id, null, term);
+  // Past terms may include classes the student has since left.
+  const moduleIds = new Set((db.assessments || []).filter((a) => a.scores?.[stu.id] !== undefined).map((a) => a.moduleId));
+  const marks = Array.from(moduleIds)
+    .map((id) => computeMarks(db, stu.id, db.modules.find((m) => m.id === id) || { id }, term))
+    .filter(Boolean);
+  const typed = stu.typedResults?.[term.id];
+  return {
+    attendance: att?.attendance ?? typed?.attendance ?? null,
+    missedDays: att?.missedDays ?? typed?.missedDays ?? null,
+    avgGrade: marks.length ? meanGrade(marks) : typed?.avgGrade ?? null,
+  };
+}
+
+const termHistory = (db, stu) =>
+  sortedTerms(db)
+    .map((t) => ({ id: t.id, label: termLabel(t), current: t.id === db.currentTermId, ...resultsInTerm(db, stu, t) }))
+    .filter((r) => r.current || r.attendance !== null || r.avgGrade !== null);
+
+/** Make every student's headline figures describe the current term. No alerts are sent. */
+async function recalculateAllStudents(db, previousTerm) {
+  for (const stu of db.students) {
+    const att = computeAttendance(db, stu.id);
+    const marks = computeOverallMarks(db, stu);
+    const typedAttendance = !att && stu.attendanceRecorded !== false && !stu.attendanceFromRecords;
+    const typedMarks = !marks && stu.marksRecorded !== false && !stu.assessmentsSummary?.length;
+
+    // Figures typed by hand have no dated record, so file them under the term being closed.
+    if (previousTerm && previousTerm.id !== db.currentTermId && (typedAttendance || typedMarks)) {
+      stu.typedResults = {
+        ...stu.typedResults,
+        [previousTerm.id]: {
+          attendance: typedAttendance ? Number(stu.attendance || 0) : null,
+          missedDays: typedAttendance ? Number(stu.missedDays || 0) : null,
+          avgGrade: typedMarks ? Number(stu.avgGrade || 0) : null,
+        },
+      };
+    }
+    const keepTyped = !previousTerm || previousTerm.id === db.currentTermId;
+
+    if (att || !(keepTyped && typedAttendance)) {
+      stu.attendanceRecorded = Boolean(att);
+      stu.attendance = att?.attendance ?? 0;
+      stu.missedDays = att?.missedDays ?? 0;
+    }
+    stu.attendanceFromRecords = Boolean(att);
+    if (marks || !(keepTyped && typedMarks)) {
+      stu.marksRecorded = Boolean(marks);
+      stu.cat = marks?.cat ?? 0;
+      stu.exam = marks?.exam ?? 0;
+      stu.avgGrade = marks?.avgGrade ?? 0;
+      stu.assessmentsSummary = marks?.summary ?? [];
+    }
+    // Skip the AI text here: hundreds of calls would block every other save.
+    const r = await riskFor(stu, { skipAi: true });
+    stu.riskLevel = r.riskLevel;
+    stu.confidenceScore = r.confidenceScore;
+    stu.aiDescription = r.analysis.description;
+    stu.aiRecommendations = r.analysis.recommendations;
+  }
+}
+
+/** Explains why a save with these dates does not change the current results. */
+const outsideTermNote = (db, dates) => {
+  const term = currentTerm(db);
+  if (!term || dates.every((d) => isInTerm(term, d))) return "";
+  return ` Note: some dates are outside ${termLabel(term)}, so they do not count in the current results.`;
+};
 
 /** View of a student with one subject's results. Students in a single subject are unchanged. */
 function studentInModule(db, stu, mod) {
@@ -700,6 +800,7 @@ function enrichStudentDetail(db, student) {
     .filter((i) => i.studentId === student.id)
     .sort((a, b) => String(b.createdAt || b.date || "").localeCompare(String(a.createdAt || a.date || "")));
 
+  const term = currentTerm(db);
   const allAttendanceEntries = (db.attendanceRecords || [])
     .filter((rec) => rec.attendanceMap && Object.prototype.hasOwnProperty.call(rec.attendanceMap, student.id))
     .map((rec) => {
@@ -715,7 +816,9 @@ function enrichStudentDetail(db, student) {
         moduleName: mod?.name || "Subject",
         status: rec.attendanceMap[student.id],
       };
-    });
+    })
+    .filter((entry) => isInTerm(term, entry.date))
+    .sort((a, b) => a.date.localeCompare(b.date));
 
   const attendanceSummary = allAttendanceEntries.reduce(
     (acc, entry) => {
@@ -755,6 +858,8 @@ function enrichStudentDetail(db, student) {
       interventions,
       recentAttendance,
       attendanceSummary,
+      currentTerm: term ? termLabel(term) : null,
+      termHistory: termHistory(db, student),
     },
     modules: enrichedModules,
     enrolledModuleIds,
@@ -1297,8 +1402,9 @@ export function createLocalFallbackRouter({ io = null } = {}) {
     const atRiskStudents = high + med;
     const atRiskPct = totalStudents ? Math.round((atRiskStudents / totalStudents) * 100) : 0;
 
-    const avgGrade = totalStudents
-      ? Number((students.reduce((a, s) => a + Number(s.avgGrade || 0), 0) / totalStudents).toFixed(1))
+    const gradedStudents = students.filter((s) => s.marksRecorded !== false);
+    const avgGrade = gradedStudents.length
+      ? Number((gradedStudents.reduce((a, s) => a + Number(s.avgGrade || 0), 0) / gradedStudents.length).toFixed(1))
       : 0;
     const activeUsers = users.filter((u) => (u.status || "active") === "active").length;
     const deactivatedUsers = users.filter((u) => (u.status || "active") !== "active").length;
@@ -1312,6 +1418,13 @@ export function createLocalFallbackRouter({ io = null } = {}) {
     const now = Date.now();
     const daysWindow = attPeriod === "month" ? 30 : attPeriod === "lastTerm" ? 120 : 365;
     const cutoff = now - daysWindow * 24 * 60 * 60 * 1000;
+    const thisTerm = currentTerm(db);
+    const chosenTerm =
+      attPeriod === "lastTerm" ? sortedTerms(db).filter((t) => t.startDate < thisTerm?.startDate).pop() : thisTerm;
+    const inPeriod = (x) => {
+      if (attPeriod === "month" || !thisTerm) return !x.ts || x.ts >= cutoff;
+      return Boolean(chosenTerm) && isInTerm(chosenTerm, x.label);
+    };
     const sessionBars = (db.attendanceRecords || [])
       .map((rec, idx) => {
         const sess = (db.sessions || []).find((x) => x.id === rec.sessionId);
@@ -1330,7 +1443,7 @@ export function createLocalFallbackRouter({ io = null } = {}) {
           absent: absentRate,
         };
       })
-      .filter((x) => x && (!x.ts || x.ts >= cutoff))
+      .filter((x) => x && inPeriod(x))
       .sort((a, b) => a.ts - b.ts);
 
     const attendanceBars = sessionBars;
@@ -1543,7 +1656,7 @@ export function createLocalFallbackRouter({ io = null } = {}) {
           targetRate: attendanceLimit,
         };
       })
-      .filter((p) => p && (period === "term" || !p.ts || p.ts >= monthCutoff))
+      .filter((p) => p && (period === "term" ? isInTerm(currentTerm(db), p.date) : !p.ts || p.ts >= monthCutoff))
       .sort((a, b) => a.ts - b.ts);
 
     const attendanceTrend = rawAttendancePoints.map((p, idx) => ({
@@ -1558,18 +1671,24 @@ export function createLocalFallbackRouter({ io = null } = {}) {
     students.forEach((s) => {
       const lvl = s.level || "Unassigned";
       if (!levelMap.has(lvl)) {
-        levelMap.set(lvl, { label: lvl, totalGrade: 0, totalAtt: 0, count: 0 });
+        levelMap.set(lvl, { label: lvl, totalGrade: 0, graded: 0, totalAtt: 0, attended: 0, count: 0 });
       }
       const entry = levelMap.get(lvl);
-      entry.totalGrade += Number(s.avgGrade || 0);
-      entry.totalAtt += Number(s.attendance || 0);
+      if (s.marksRecorded !== false) {
+        entry.totalGrade += Number(s.avgGrade || 0);
+        entry.graded += 1;
+      }
+      if (s.attendanceRecorded !== false) {
+        entry.totalAtt += Number(s.attendance || 0);
+        entry.attended += 1;
+      }
       entry.count += 1;
     });
 
     const performanceByLevel = Array.from(levelMap.values()).map((e) => ({
       label: e.label,
-      avgGrade: e.count ? Math.round(e.totalGrade / e.count) : 0,
-      avgAttendance: e.count ? Math.round(e.totalAtt / e.count) : 0,
+      avgGrade: e.graded ? Math.round(e.totalGrade / e.graded) : 0,
+      avgAttendance: e.attended ? Math.round(e.totalAtt / e.attended) : 0,
       students: e.count,
     }));
 
@@ -1730,10 +1849,11 @@ export function createLocalFallbackRouter({ io = null } = {}) {
     const teacherStudents = db.students.filter((s) => canTeacherAccessStudent(db, req.user, s.id));
 
     const studentsCount = teacherStudents.length;
-    const avgAttendance = studentsCount
+    const attendedStudents = teacherStudents.filter((s) => s.attendanceRecorded !== false);
+    const avgAttendance = attendedStudents.length
       ? Number(
         (
-          teacherStudents.reduce((acc, s) => acc + Number(s.attendance || 0), 0) / studentsCount
+          attendedStudents.reduce((acc, s) => acc + Number(s.attendance || 0), 0) / attendedStudents.length
         ).toFixed(1)
       )
       : 0;
@@ -1768,7 +1888,7 @@ export function createLocalFallbackRouter({ io = null } = {}) {
           pct,
         };
       })
-      .filter((r) => r.pct !== null && (period === "term" || !r.ts || r.ts >= monthCutoff))
+      .filter((r) => r.pct !== null && (period === "term" ? isInTerm(currentTerm(db), r.date) : !r.ts || r.ts >= monthCutoff))
       .sort((a, b) => a.ts - b.ts);
 
     const chartClasses = teacherModules.slice(0, 3).map((m) => ({
@@ -2677,7 +2797,7 @@ export function createLocalFallbackRouter({ io = null } = {}) {
       code: cleanCode,
       name: String(name).trim(),
       department: department || req.user?.department || "Mathematics & Sciences",
-      semester: semester || "Term 2 2026",
+      semester: currentTerm(db) ? termLabel(currentTerm(db)) : semester || "",
       maxCat: Number(maxCat || 40),
       maxExam: Number(maxExam || 60),
       level: level || "Senior 1",
@@ -2709,6 +2829,7 @@ export function createLocalFallbackRouter({ io = null } = {}) {
       });
     }
     assignAllowed(mod, req.body, ["code", "name", "department", "semester", "level", "maxCat", "maxExam"]);
+    if (currentTerm(db)) mod.semester = termLabel(currentTerm(db));
     // Only administrators (or staff with all-class access) may reassign a class.
     if (req.body.teacherId && hasExtraAccess(db, req.user)) {
       const assignedTeacher = db.users.find((u) => u.id === req.body.teacherId);
@@ -2732,6 +2853,87 @@ export function createLocalFallbackRouter({ io = null } = {}) {
     writeDb(db);
     emitChange(req, "module_change");
     return res.status(200).json({ success: true, message: "Module removed." });
+  });
+
+  // TERMS & ACADEMIC YEARS
+  const adminOnly = [protect, authorize("CAMPUS_ADMIN", "SUPER_ADMIN")];
+  const termsPayload = (db) => ({
+    success: true,
+    currentTermId: db.currentTermId || null,
+    terms: sortedTerms(db).map((t) => ({ ...t, label: termLabel(t) })),
+  });
+  const saveTerms = (req, res, db, action, status = 200) => {
+    appendAuditLog(db, { user: req.user.name, role: req.user.role, action, category: "SETTINGS", ipAddress: req.ip });
+    writeDb(db);
+    emitChange(req, "settings_change");
+    emitChange(req, "student_change");
+    emitChange(req, "module_change");
+    return res.status(status).json({ ...termsPayload(db), message: action });
+  };
+  const applyCurrentTerm = async (db, previousTerm) => {
+    const term = currentTerm(db);
+    db.modules.forEach((m) => { m.semester = termLabel(term); });
+    await recalculateAllStudents(db, previousTerm);
+  };
+
+  router.get("/terms", protect, (_req, res) => res.status(200).json(termsPayload(readDb())));
+
+  router.post("/terms", adminOnly, (req, res) => {
+    const db = readDb();
+    const { term, error } = validateTerm(db, req.body);
+    if (error) return res.status(400).json({ success: false, message: error });
+    db.terms = [...(db.terms || []), { id: `term-${Date.now()}`, ...term }];
+    return saveTerms(req, res, db, `Added ${termLabel(term)}`, 201);
+  });
+
+  router.put("/terms/:id", adminOnly, async (req, res) => {
+    const db = readDb();
+    const existing = (db.terms || []).find((t) => t.id === req.params.id);
+    if (!existing) return res.status(404).json({ success: false, message: "Term not found." });
+    const { term, error } = validateTerm(db, req.body, existing.id);
+    if (error) return res.status(400).json({ success: false, message: error });
+    Object.assign(existing, term);
+    if (existing.id === db.currentTermId) await applyCurrentTerm(db, existing);
+    return saveTerms(req, res, db, `Updated ${termLabel(existing)}`);
+  });
+
+  router.post("/terms/:id/activate", adminOnly, async (req, res) => {
+    const db = readDb();
+    const term = (db.terms || []).find((t) => t.id === req.params.id);
+    if (!term) return res.status(404).json({ success: false, message: "Term not found." });
+    const previousTerm = currentTerm(db);
+    db.currentTermId = term.id;
+    await applyCurrentTerm(db, previousTerm);
+    return saveTerms(req, res, db, `Started ${termLabel(term)}`);
+  });
+
+  router.delete("/terms/:id", adminOnly, (req, res) => {
+    const db = readDb();
+    const term = (db.terms || []).find((t) => t.id === req.params.id);
+    if (!term) return res.status(404).json({ success: false, message: "Term not found." });
+    if (term.id === db.currentTermId) {
+      return res.status(400).json({ success: false, message: "Start another term before deleting this one." });
+    }
+    db.terms = db.terms.filter((t) => t !== term);
+    return saveTerms(req, res, db, `Deleted ${termLabel(term)} (attendance and marks are kept)`);
+  });
+
+  router.get("/terms/:id/results", adminOnly, (req, res) => {
+    const db = readDb();
+    const term = (db.terms || []).find((t) => t.id === req.params.id);
+    if (!term) return res.status(404).json({ success: false, message: "Term not found." });
+    return res.status(200).json({
+      success: true,
+      results: db.students.map((s) => ({
+        id: s.id,
+        name: s.name,
+        regNo: s.regNo,
+        level: s.level,
+        ...resultsInTerm(db, s, term),
+        // Risk is only known for the term in progress.
+        riskLevel: term.id === db.currentTermId ? s.riskLevel : null,
+      })),
+    });
   });
 
   // STUDENTS & ENROLLMENT & INTERVENTIONS
@@ -2813,11 +3015,7 @@ export function createLocalFallbackRouter({ io = null } = {}) {
   router.post("/students/re-analyze-all", protect, authorize("CAMPUS_ADMIN", "SUPER_ADMIN"), async (req, res) => {
     const db = readDb();
     for (const s of db.students) {
-      const r = await calculateStudentRisk(s.attendance, s.avgGrade, {
-        disciplineScore: s.disciplineScore,
-        feesPaidPercent: s.feesPaidPercent,
-        level: s.level,
-      });
+      const r = await riskFor(s);
       s.riskLevel = r.riskLevel;
       s.confidenceScore = r.confidenceScore;
       s.aiDescription = r.analysis.description;
@@ -2929,19 +3127,10 @@ export function createLocalFallbackRouter({ io = null } = {}) {
     }
 
     const targetMod = db.modules.find((m) => m.id === modId);
-    const hasInitialMetrics = req.body.attendance !== undefined || req.body.avgGrade !== undefined;
-    const attendanceVal = req.body.attendance !== undefined ? Number(req.body.attendance) : 0;
-    const gradeVal = req.body.avgGrade !== undefined ? Number(req.body.avgGrade) : 0;
-    const r = hasInitialMetrics
-      ? await calculateStudentRisk(attendanceVal, gradeVal, {})
-      : {
-        riskLevel: "Low",
-        confidenceScore: 10,
-        analysis: {
-          description: "Newly registered learner — awaiting first roll-call and assessment marks.",
-          recommendations: ["Record daily attendance", "Enter CAT and examination scores once available"],
-        },
-      };
+    // The form sends 0 when nothing is known yet, so 0 means "not recorded".
+    const attendanceVal = Number(req.body.attendance) || 0;
+    const gradeVal = Number(req.body.avgGrade) || 0;
+    const r = await calculateStudentRisk(attendanceVal > 0 ? attendanceVal : null, gradeVal > 0 ? gradeVal : null);
 
     const fatherName = String(req.body.fatherName || "").trim();
     const motherName = String(req.body.motherName || "").trim();
@@ -3009,10 +3198,12 @@ export function createLocalFallbackRouter({ io = null } = {}) {
       email: String(req.body.email).trim(),
       dateOfBirth: req.body.dateOfBirth ? String(req.body.dateOfBirth).trim() : null,
       years: req.body.years ? String(req.body.years).trim() : String(new Date().getFullYear()),
-      academicYear: req.body.academicYear ? String(req.body.academicYear).trim() : String(new Date().getFullYear()),
+      academicYear: req.body.academicYear ? String(req.body.academicYear).trim() : currentTerm(db)?.academicYear || String(new Date().getFullYear()),
       department: req.body.department || targetMod?.department || "Mathematics & Sciences",
       attendance: attendanceVal,
+      attendanceRecorded: attendanceVal > 0,
       avgGrade: gradeVal,
+      marksRecorded: gradeVal > 0,
       riskLevel: r.riskLevel,
       confidenceScore: r.confidenceScore,
       moduleId: modId,
@@ -3026,8 +3217,6 @@ export function createLocalFallbackRouter({ io = null } = {}) {
       sector: String(req.body.sector || "").trim() || "",
       cell: String(req.body.cell || "").trim() || "",
       village: String(req.body.village || "").trim() || "",
-      disciplineScore: 82,
-      feesPaidPercent: 75,
       parentId: linkedParent?.id || req.body.parentId || null,
       fatherName: fatherName || null,
       motherName: motherName || null,
@@ -3153,10 +3342,7 @@ export function createLocalFallbackRouter({ io = null } = {}) {
     }
 
     if (metricsChanged || s.attendanceRecorded !== false || s.marksRecorded !== false) {
-      const r = await calculateStudentRisk(s.attendance, s.avgGrade, {
-        disciplineScore: s.disciplineScore,
-        feesPaidPercent: s.feesPaidPercent,
-      });
+      const r = await riskFor(s);
       s.riskLevel = r.riskLevel;
       s.confidenceScore = r.confidenceScore;
       s.aiDescription = r.analysis.description;
@@ -3206,11 +3392,7 @@ export function createLocalFallbackRouter({ io = null } = {}) {
     const nextFees = Number(req.body?.feesPaidPercent ?? s.feesPaidPercent ?? 100);
     s.disciplineScore = Number.isFinite(nextDiscipline) ? nextDiscipline : 100;
     s.feesPaidPercent = Number.isFinite(nextFees) ? nextFees : 100;
-    const r = await calculateStudentRisk(s.attendance, s.avgGrade, {
-      disciplineScore: s.disciplineScore,
-      feesPaidPercent: s.feesPaidPercent,
-      level: s.level,
-    });
+    const r = await riskFor(s);
     s.riskLevel = r.riskLevel;
     s.confidenceScore = r.confidenceScore;
     s.aiDescription = r.analysis.description;
@@ -3542,11 +3724,8 @@ export function createLocalFallbackRouter({ io = null } = {}) {
         stu.attendanceRecorded = true;
         stu.attendance = overall.attendance;
         stu.missedDays = overall.missedDays;
-        const risk = await calculateStudentRisk(stu.attendance, stu.avgGrade, {
-          disciplineScore: stu.disciplineScore,
-          feesPaidPercent: stu.feesPaidPercent,
-          level: stu.level,
-        });
+        stu.attendanceFromRecords = true;
+        const risk = await riskFor(stu);
         stu.riskLevel = risk.riskLevel;
         stu.confidenceScore = risk.confidenceScore;
         stu.aiDescription = risk.analysis.description;
@@ -3646,8 +3825,13 @@ export function createLocalFallbackRouter({ io = null } = {}) {
         }
       } else {
         stu.attendanceRecorded = false;
+        stu.attendanceFromRecords = false;
         stu.attendance = 0;
         stu.missedDays = 0;
+        const risk = await riskFor(stu);
+        stu.riskLevel = risk.riskLevel;
+        stu.confidenceScore = risk.confidenceScore;
+        stu.aiDescription = risk.analysis.description;
       }
     }
     return { alertsTriggered, summonsTriggered, notifiedStudents };
@@ -3729,7 +3913,7 @@ export function createLocalFallbackRouter({ io = null } = {}) {
       alertsTriggered,
       summonsTriggered,
       notifiedStudents,
-      message: `${isUpdate ? "Attendance record updated." : "Daily attendance register saved."}${alertsTriggered > 0 ? ` Queued alert(s) to ${alertsTriggered} parent(s).` : ""}${summonsTriggered > 0 ? ` Requested ${summonsTriggered} parent(s) to visit school (2+ absences this week).` : ""}`,
+      message: `${isUpdate ? "Attendance record updated." : "Daily attendance register saved."}${alertsTriggered > 0 ? ` Queued alert(s) to ${alertsTriggered} parent(s).` : ""}${summonsTriggered > 0 ? ` Requested ${summonsTriggered} parent(s) to visit school (2+ absences this week).` : ""}${outsideTermNote(db, [sessDate])}`,
       record: entry,
     });
   };
@@ -3770,6 +3954,7 @@ export function createLocalFallbackRouter({ io = null } = {}) {
 
     const newlyAbsentDatesByStudent = new Map();
     let savedSessionsCount = 0;
+    const savedDates = [];
 
     for (const item of records) {
       const dateStr = String(item?.date || "").trim();
@@ -3792,6 +3977,7 @@ export function createLocalFallbackRouter({ io = null } = {}) {
       }
 
       const effDate = targetSession.date || dateStr || new Date().toISOString().slice(0, 10);
+      savedDates.push(effDate);
       const cleanedMap = {};
       Object.entries(item?.attendanceMap || {}).forEach(([stuId, st]) => {
         if (st && ["present", "absent", "late", "excused"].includes(String(st).toLowerCase())) {
@@ -3870,7 +4056,7 @@ export function createLocalFallbackRouter({ io = null } = {}) {
       summonsTriggered,
       notifiedStudents,
       savedSessionsCount,
-      message: `Saved attendance across ${savedSessionsCount} day(s).${alertsTriggered > 0 ? ` Queued alert(s) to ${alertsTriggered} parent(s).` : ""}${summonsTriggered > 0 ? ` Requested ${summonsTriggered} parent(s) to visit school (2+ absences this week).` : ""}`,
+      message: `Saved attendance across ${savedSessionsCount} day(s).${alertsTriggered > 0 ? ` Queued alert(s) to ${alertsTriggered} parent(s).` : ""}${summonsTriggered > 0 ? ` Requested ${summonsTriggered} parent(s) to visit school (2+ absences this week).` : ""}${outsideTermNote(db, savedDates)}`,
       sessions: updatedSessions,
       register: registerMap,
       history: updatedRecords,
@@ -3903,37 +4089,27 @@ export function createLocalFallbackRouter({ io = null } = {}) {
         continue;
       }
 
-      const perModule = db.modules
-        .filter((m) => isEnrolledIn(db, stu, m.id))
-        .map((m) => ({ moduleId: m.id, marks: computeMarks(db, stu.id, m) }))
-        .filter((x) => x.marks);
-      const own = perModule.find((x) => x.moduleId === moduleId)?.marks || null;
+      const overall = computeOverallMarks(db, stu);
+      const own = overall?.perModule.find((x) => x.moduleId === moduleId)?.marks || null;
+      const prevRisk = stu.riskLevel;
 
-      if (perModule.length === 0) {
-        if (resetEmptyToUnrecorded) {
-          stu.marksRecorded = false;
-          stu.cat = 0;
-          stu.exam = 0;
-          stu.avgGrade = 0;
-          stu.assessmentsSummary = [];
-        }
+      if (overall) {
+        stu.marksRecorded = true;
+        stu.cat = overall.cat;
+        stu.exam = overall.exam;
+        stu.avgGrade = overall.avgGrade;
+        stu.assessmentsSummary = overall.summary;
+      } else if (resetEmptyToUnrecorded || stu.assessmentsSummary?.length) {
+        stu.marksRecorded = false;
+        stu.cat = 0;
+        stu.exam = 0;
+        stu.avgGrade = 0;
+        stu.assessmentsSummary = [];
+      } else {
         continue;
       }
 
-      // Overall mark is the mean of the student's subjects; CAT/exam show the main subject.
-      const prevRisk = stu.riskLevel;
-      const main = (perModule.find((x) => x.moduleId === stu.moduleId) || perModule[0]).marks;
-      stu.marksRecorded = true;
-      stu.cat = main.cat;
-      stu.exam = main.exam;
-      stu.avgGrade = Math.round(perModule.reduce((sum, x) => sum + x.marks.avgGrade, 0) / perModule.length);
-      stu.assessmentsSummary = perModule.flatMap((x) => x.marks.summary);
-
-      const r = await calculateStudentRisk(stu.attendance, stu.avgGrade, {
-        disciplineScore: stu.disciplineScore,
-        feesPaidPercent: stu.feesPaidPercent,
-        level: stu.level,
-      });
+      const r = await riskFor(stu);
       stu.riskLevel = r.riskLevel;
       stu.confidenceScore = r.confidenceScore;
       stu.aiDescription = r.analysis.description;
@@ -3975,7 +4151,13 @@ export function createLocalFallbackRouter({ io = null } = {}) {
     const assessments = [...(db.assessments || [])]
       .filter((a) => a.moduleId === modId)
       .sort((a, b) => String(b.date || b.updatedAt || "").localeCompare(String(a.date || a.updatedAt || "")));
-    return res.status(200).json({ success: true, assessments });
+    return res.status(200).json({
+      success: true,
+      assessments: assessments.map((a) => {
+        const term = termOf(db, a.date);
+        return { ...a, termLabel: term ? termLabel(term) : null };
+      }),
+    });
   });
 
   const saveAssessmentMarks = async (req, res) => {
@@ -4068,7 +4250,7 @@ export function createLocalFallbackRouter({ io = null } = {}) {
       assessment: entry,
       assessments,
       alertsTriggered,
-      message: `Saved ${entry.title} (max ${entry.maxMarks} marks) for ${Object.keys(mergedScores).length} learner(s).${alertsTriggered > 0 ? ` Queued ${alertsTriggered} parent alert(s).` : ""}`,
+      message: `Saved ${entry.title} (max ${entry.maxMarks} marks) for ${Object.keys(mergedScores).length} learner(s).${alertsTriggered > 0 ? ` Queued ${alertsTriggered} parent alert(s).` : ""}${outsideTermNote(db, [entry.date])}`,
     });
   };
   router.post("/marks/assessments", protect, saveAssessmentMarks);

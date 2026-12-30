@@ -219,3 +219,47 @@ test("simultaneous saves do not lose data", async () => {
   const { students } = await call("GET", "/students", { token: admin });
   assert.equal(students.filter((s) => s.regNo.startsWith("BULK-")).length, 15);
 });
+
+// Last on purpose: starting a term changes what every other result shows.
+test("terms separate results, keep history and can be reopened", async () => {
+  const [m1] = modules;
+  const s = await addStudent("Term Child");
+  const marks = async (date, score) =>
+    call("POST", "/marks/assessments", { token: admin, body: { moduleId: m1.id, type: "test", maxMarks: 100, date, scores: { [s.id]: score } } });
+  const register = (date, status) =>
+    call("POST", "/attendance/monthly-register", { token: admin, body: { moduleId: m1.id, records: [{ date, attendanceMap: { [s.id]: status } }] } });
+  const get = async () => (await call("GET", `/students/${s.id}`, { token: admin })).student;
+  const addTerm = (name, startDate, endDate) =>
+    call("POST", "/terms", { token: admin, body: { name, academicYear: "2030-2031", startDate, endDate } });
+
+  assert.equal((await call("POST", "/terms", { token: teacher, body: {} })).status, 403);
+  assert.equal((await addTerm("Term 1", "2030-09-01", "2030-12-20")).status, 201);
+  assert.equal((await addTerm("Term 2", "2030-12-20", "2031-03-31")).status, 400, "overlap");
+  assert.equal((await addTerm("Term 2", "2031-02-30", "2031-03-31")).status, 400, "impossible date");
+  const { terms } = await addTerm("Term 2", "2031-01-05", "2031-03-31");
+  const [t1, t2] = terms;
+  const start = async (t) => assert.equal((await call("POST", `/terms/${t.id}/activate`, { token: admin })).status, 200);
+
+  await start(t1);
+  await marks("2030-10-01", 90);
+  await register("2030-10-01", "present");
+  assert.deepEqual([(await get()).avgGrade, (await get()).attendance], [90, 100]);
+
+  await start(t2);
+  let now = await get();
+  assert.deepEqual([now.marksRecorded, now.attendanceRecorded, now.riskLevel], [false, false, "Low"], "a new term starts empty");
+  assert.match((await marks("2030-10-08", 70)).message, /outside Term 2/);
+  assert.equal((await get()).marksRecorded, false, "old-term marks do not leak into this term");
+  await marks("2031-01-10", 30);
+  await register("2031-01-10", "absent");
+  now = await get();
+  assert.deepEqual([now.avgGrade, now.attendance], [30, 0]);
+  assert.deepEqual(now.termHistory.map((r) => [r.avgGrade, r.attendance, r.current]), [[80, 100, false], [30, 0, true]]);
+
+  const old = (await call("GET", `/terms/${t1.id}/results`, { token: admin })).results.find((r) => r.id === s.id);
+  assert.deepEqual([old.avgGrade, old.attendance, old.riskLevel], [80, 100, null]);
+  assert.equal((await call("DELETE", `/terms/${t2.id}`, { token: admin })).status, 400, "current term is protected");
+
+  await start(t1);
+  assert.equal((await get()).avgGrade, 80, "an old term can be reopened");
+});

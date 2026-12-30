@@ -943,6 +943,7 @@ export default function MarksManagement() {
                     {assessments.map((a) => (
                       <option key={a.id} value={a.id}>
                         [{getTypeMeta(a.type).label}] {a.title} (/{a.maxMarks}) — {a.date}
+                        {a.termLabel ? ` • ${a.termLabel}` : ""}
                       </option>
                     ))}
                   </select>
@@ -1437,7 +1438,10 @@ export default function MarksManagement() {
                             </span>
                           </td>
                           <td className="py-2.5 px-3 font-bold text-slate-900 dark:text-white">{ass.title}</td>
-                          <td className="py-2.5 px-3 font-mono text-slate-500">{ass.date}</td>
+                          <td className="py-2.5 px-3 font-mono text-slate-500">
+                            {ass.date}
+                            {ass.termLabel && <div className="font-sans text-[10px]">{ass.termLabel}</div>}
+                          </td>
                           <td className="py-2.5 px-3 text-center font-mono font-bold text-slate-800 dark:text-slate-200">
                             / {ass.maxMarks}
                           </td>

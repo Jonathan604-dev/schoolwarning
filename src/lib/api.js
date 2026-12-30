@@ -391,6 +391,15 @@ export const marksAPI = {
   },
 };
 
+export const termAPI = {
+  getAll: () => request("/terms"),
+  create: (data) => request("/terms", { method: "POST", body: JSON.stringify(data) }),
+  update: (id, data) => request(`/terms/${id}`, { method: "PUT", body: JSON.stringify(data) }),
+  activate: (id) => request(`/terms/${id}/activate`, { method: "POST" }),
+  remove: (id) => request(`/terms/${id}`, { method: "DELETE" }),
+  getResults: (id) => request(`/terms/${id}/results`),
+};
+
 export const settingsAPI = {
   get: async () => {
     return request("/settings");

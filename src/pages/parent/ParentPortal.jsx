@@ -20,6 +20,8 @@ const TEXT = {
     support: "Needs support: please contact the class teacher.",
     details: "Details",
     subjects: "Results by subject",
+    terms: "Results by term",
+    term: "Term",
     subject: "Subject",
     recent: "Recent attendance",
     assessments: "Tests and exams",
@@ -59,6 +61,8 @@ const TEXT = {
     support: "Akeneye ubufasha: vugana n'umwarimu.",
     details: "Ibisobanuro",
     subjects: "Amanota kuri buri somo",
+    terms: "Amanota kuri buri gihembwe",
+    term: "Igihembwe",
     subject: "Isomo",
     recent: "Ubwitabire bwa vuba",
     assessments: "Amasuzuma n'ibizamini",
@@ -177,6 +181,29 @@ function ChildCard({ child, t }) {
               </tbody>
             </table>
           </div>
+          {detail.termHistory.length > 0 && (
+            <div>
+              <h3 className="mb-1 font-semibold text-foreground">{t.terms}</h3>
+              <table className="w-full text-left text-xs">
+                <thead className="text-muted-foreground">
+                  <tr>
+                    <th className="py-1 font-medium">{t.term}</th>
+                    <th className="py-1 font-medium">{t.attendance}</th>
+                    <th className="py-1 font-medium">{t.marks}</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-border">
+                  {detail.termHistory.map((r) => (
+                    <tr key={r.id}>
+                      <td className="py-1.5 pr-2">{r.label}</td>
+                      <td className="py-1.5">{percent(r.attendance)}</td>
+                      <td className="py-1.5">{percent(r.avgGrade)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
           <div>
             <h3 className="mb-1 font-semibold text-foreground">{t.recent}</h3>
             {detail.recentAttendance.length === 0 && <p className="text-xs text-muted-foreground">{t.empty}</p>}

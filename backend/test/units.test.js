@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { normalizePhone } from "../services/smsService.js";
 import { isQuietTime, trimNotificationLogs } from "../services/notificationQueue.js";
+import { calculateStudentRisk } from "../services/riskAnalysisService.js";
 import { generatePin, hashPin, pinMatches } from "../utils/secret.js";
 
 test("Rwandan mobile numbers are normalised, others rejected", () => {
@@ -37,4 +38,13 @@ test("trimming logs keeps messages that are still queued", () => {
   const kept = trimNotificationLogs(logs);
   assert.equal(kept.length, 5001);
   assert.equal(kept.at(-1).id, 5001);
+});
+
+test("risk ignores what is not recorded", async () => {
+  const risk = async (...args) => (await calculateStudentRisk(...args, { skipAi: true })).riskLevel;
+  assert.equal(await risk(null, null), "Low");
+  assert.equal(await risk(null, 100), "Low", "missing attendance is not 0%");
+  assert.equal(await risk(null, 10), "High");
+  assert.equal(await risk(95, null), "Low");
+  assert.equal(await risk(0, 100), "Medium", "a real 0% attendance still counts");
 });
