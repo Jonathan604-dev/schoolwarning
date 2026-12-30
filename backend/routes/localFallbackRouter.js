@@ -12,6 +12,7 @@ import { createNotificationWorker, trimNotificationLogs } from "../services/noti
 import { generatePin, getSecret, hashPin, pinMatches } from "../utils/secret.js";
 import { createFileStore } from "../services/documentStore.js";
 import { currentTerm, isInTerm, sortedTerms, termLabel, termOf, validateTerm } from "../utils/terms.js";
+import { allStudents, decisionThisYear, levelInTerm, moveStudents, nextClasses, studentsInClass, undoMove } from "../utils/promotion.js";
 import { registerParentPortal } from "./localParentPortal.js";
 import { DEFAULT_SYSTEM_SETTINGS, DEFAULT_ROLES_MATRIX } from "./settingsRoutes.js";
 
@@ -326,7 +327,7 @@ function resultsInTerm(db, stu, term) {
 
 const termHistory = (db, stu) =>
   sortedTerms(db)
-    .map((t) => ({ id: t.id, label: termLabel(t), current: t.id === db.currentTermId, ...resultsInTerm(db, stu, t) }))
+    .map((t) => ({ id: t.id, label: termLabel(t), current: t.id === db.currentTermId, level: levelInTerm(stu, t), ...resultsInTerm(db, stu, t) }))
     .filter((r) => r.current || r.attendance !== null || r.avgGrade !== null);
 
 /** Make every student's headline figures describe the current term. No alerts are sent. */
@@ -968,7 +969,7 @@ function readDb() {
           changed = true;
         }
         if (!s.regNo || !String(s.regNo).trim()) {
-          s.regNo = generateNextRegNo(parsed.students);
+          s.regNo = generateNextRegNo(allStudents(parsed));
           changed = true;
         }
       });
@@ -2924,16 +2925,95 @@ export function createLocalFallbackRouter({ io = null } = {}) {
     if (!term) return res.status(404).json({ success: false, message: "Term not found." });
     return res.status(200).json({
       success: true,
-      results: db.students.map((s) => ({
-        id: s.id,
-        name: s.name,
-        regNo: s.regNo,
-        level: s.level,
-        ...resultsInTerm(db, s, term),
-        // Risk is only known for the term in progress.
-        riskLevel: term.id === db.currentTermId ? s.riskLevel : null,
-      })),
+      results: allStudents(db)
+        .map((s) => ({
+          id: s.id,
+          name: s.name,
+          regNo: s.regNo,
+          level: levelInTerm(s, term),
+          ...resultsInTerm(db, s, term),
+          // Risk is only known for the term in progress.
+          riskLevel: term.id === db.currentTermId ? s.riskLevel : null,
+        }))
+        // Students who have left appear only in the terms they attended.
+        .filter((r, i) => i < db.students.length || r.attendance !== null || r.avgGrade !== null),
     });
+  });
+
+  // MOVING CLASSES UP
+  const NO_TERM = "Add your school terms in Settings and start the first term of the new academic year first.";
+
+  router.get("/promotions", adminOnly, (_req, res) => {
+    const db = readDb();
+    return res.status(200).json({
+      success: true,
+      moves: [...(db.promotions || [])].reverse().map(({ before: _before, ...move }) => move),
+    });
+  });
+
+  router.get("/promotions/preview/:moduleId", adminOnly, (req, res) => {
+    const db = readDb();
+    const from = db.modules.find((m) => m.id === req.params.moduleId);
+    if (!from) return res.status(404).json({ success: false, message: "Class not found." });
+    const term = currentTerm(db);
+    if (!term) return res.status(400).json({ success: false, message: NO_TERM });
+    const brief = (m) => ({ id: m.id, name: m.name, level: m.level });
+
+    return res.status(200).json({
+      success: true,
+      term: termLabel(term),
+      academicYear: term.academicYear,
+      from: brief(from),
+      targets: nextClasses(db, from).map(brief),
+      students: studentsInClass(db, from.id)
+        .map((s) => {
+          const past = termHistory(db, s).filter((r) => !r.current && r.avgGrade !== null).slice(-3);
+          const now = resultsInTerm(db, s, term);
+          const decision = decisionThisYear(s, term);
+          return {
+            id: s.id,
+            name: s.name,
+            regNo: s.regNo,
+            pastResults: past.map((r) => ({ label: r.label, avgGrade: r.avgGrade })),
+            hasCurrentResults: now.attendance !== null || now.avgGrade !== null,
+            decision: decision && { action: decision.action, fromClass: decision.fromClass },
+          };
+        })
+        .sort((a, b) => a.name.localeCompare(b.name)),
+    });
+  });
+
+  const saveMove = async (req, res, db, action, extra = {}) => {
+    await recalculateAllStudents(db, currentTerm(db));
+    appendAuditLog(db, { user: req.user.name, role: req.user.role, action, category: "USER_MANAGEMENT", ipAddress: req.ip });
+    writeDb(db);
+    emitChange(req, "student_change");
+    emitChange(req, "module_change");
+    return res.status(200).json({ success: true, message: action, ...extra });
+  };
+
+  router.post("/promotions", adminOnly, async (req, res) => {
+    const db = readDb();
+    const from = db.modules.find((m) => m.id === req.body?.fromModuleId);
+    if (!from) return res.status(404).json({ success: false, message: "Class not found." });
+    const term = currentTerm(db);
+    if (!term) return res.status(400).json({ success: false, message: NO_TERM });
+    const { batch, error } = moveStudents(db, { from, term, decisions: req.body.decisions, userName: req.user.name });
+    if (error) return res.status(400).json({ success: false, message: error });
+    return saveMove(
+      req,
+      res,
+      db,
+      `${from.name}: ${batch.moved} moved up, ${batch.repeated} repeating, ${batch.left} left the school`,
+      { moveId: batch.id }
+    );
+  });
+
+  router.post("/promotions/:id/undo", adminOnly, async (req, res) => {
+    const db = readDb();
+    const { batch, error } = undoMove(db, req.params.id);
+    if (error) return res.status(400).json({ success: false, message: error });
+    return saveMove(req, res, db, `Undid the class move from ${batch.fromName}`);
   });
 
   // STUDENTS & ENROLLMENT & INTERVENTIONS
@@ -3102,13 +3182,13 @@ export function createLocalFallbackRouter({ io = null } = {}) {
       return res.status(400).json({ success: false, message: "Student name and email are required." });
     }
     const requestedReg = String(req.body.regNo || "").trim();
-    const finalRegNo = requestedReg || generateNextRegNo(db.students);
-    if (db.students.some((s) => String(s.regNo || "").trim().toLowerCase() === finalRegNo.toLowerCase())) {
+    const finalRegNo = requestedReg || generateNextRegNo(allStudents(db));
+    if (allStudents(db).some((s) => String(s.regNo || "").trim().toLowerCase() === finalRegNo.toLowerCase())) {
       return res.status(400).json({ success: false, message: `Registration number "${finalRegNo}" already exists.` });
     }
     const requestedId = String(req.body.id || "").trim();
     const finalId =
-      requestedId && !db.students.some((s) => s.id.toLowerCase() === requestedId.toLowerCase())
+      requestedId && !allStudents(db).some((s) => s.id.toLowerCase() === requestedId.toLowerCase())
         ? requestedId
         : `stu-${Date.now()}`;
 

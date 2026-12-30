@@ -75,6 +75,7 @@ export default function Navbar({ subtitle, onOpenMobile }) {
         { id: "p11", name: "SMS Notifications", type: "Head Teacher Page", desc: "Send parent SMS & communication notices", path: "/admin/sms-notifications" },
         { id: "p12", name: "Announcements", type: "Head Teacher Page", desc: "Approve & publish school-wide bulletins", path: "/admin/announcements" },
         { id: "p13", name: "Reports & Analytics", type: "Head Teacher Page", desc: "Generate school-wide reports", path: "/admin/reports-analytics" },
+        { id: "p15", name: "Move Classes Up", type: "Head Teacher Page", desc: "Move students to their next class", path: "/admin/move-up" },
         { id: "p14", name: "Settings", type: "Head Teacher Page", desc: "Configure attendance & academic warning limits", path: "/admin/settings" },
       ];
     }

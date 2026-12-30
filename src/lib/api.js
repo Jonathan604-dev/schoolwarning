@@ -400,6 +400,14 @@ export const termAPI = {
   getResults: (id) => request(`/terms/${id}/results`),
 };
 
+export const promotionAPI = {
+  getAll: () => request("/promotions"),
+  preview: (moduleId) => request(`/promotions/preview/${encodeURIComponent(moduleId)}`),
+  move: (fromModuleId, decisions) =>
+    request("/promotions", { method: "POST", body: JSON.stringify({ fromModuleId, decisions }) }),
+  undo: (id) => request(`/promotions/${id}/undo`, { method: "POST" }),
+};
+
 export const settingsAPI = {
   get: async () => {
     return request("/settings");

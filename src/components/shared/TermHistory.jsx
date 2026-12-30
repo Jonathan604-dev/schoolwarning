@@ -21,6 +21,7 @@ export default function TermHistory({ rows }) {
               <td className="py-2">
                 {r.label}
                 {r.current && <span className="ml-1.5 font-semibold text-primary">(current)</span>}
+                <div className="text-muted-foreground">{r.level}</div>
               </td>
               <td className="py-2">{percent(r.attendance)}</td>
               <td className="py-2">{r.missedDays ?? "—"}</td>

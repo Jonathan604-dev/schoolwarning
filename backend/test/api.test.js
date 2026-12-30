@@ -220,7 +220,7 @@ test("simultaneous saves do not lose data", async () => {
   assert.equal(students.filter((s) => s.regNo.startsWith("BULK-")).length, 15);
 });
 
-// Last on purpose: starting a term changes what every other result shows.
+// Near the end on purpose: starting a term changes what every other result shows.
 test("terms separate results, keep history and can be reopened", async () => {
   const [m1] = modules;
   const s = await addStudent("Term Child");
@@ -262,4 +262,63 @@ test("terms separate results, keep history and can be reopened", async () => {
 
   await start(t1);
   assert.equal((await get()).avgGrade, 80, "an old term can be reopened");
+});
+
+// Uses the terms created by the previous test.
+test("classes move up once per year, with repeat, leave and undo", async () => {
+  const addClass = async (code, level) =>
+    (await call("POST", "/modules", { token: admin, body: { code, name: code, level } })).module;
+  const [s4, s5a, s5b, s6] = [
+    await addClass("UP-S4", "Senior 4"), await addClass("UP-S5A", "Senior 5"),
+    await addClass("UP-S5B", "Senior 5"), await addClass("UP-S6", "Senior 6"),
+  ];
+  const add = (name) => addStudent(name, { moduleId: s4.id, level: "Senior 4" });
+  const [a, b, rep, gone] = [await add("Up A"), await add("Up B"), await add("Up Repeat"), await add("Up Gone")];
+  const ids = async (m) => (await call("GET", `/students?moduleId=${m.id}`, { token: admin })).students.map((s) => s.id).sort();
+  const move = (from, decisions, token = admin) =>
+    call("POST", "/promotions", { token, body: { fromModuleId: from.id, decisions } });
+
+  const saved = await call("POST", "/marks/assessments", {
+    token: admin, body: { moduleId: s4.id, type: "test", maxMarks: 100, date: "2030-10-01", scores: { [a.id]: 66, [gone.id]: 50 } },
+  });
+  assert.equal(saved.status, 200);
+  const { terms } = await call("POST", "/terms", {
+    token: admin, body: { name: "Term 1", academicYear: "2031-2032", startDate: "2031-09-01", endDate: "2031-12-20" },
+  });
+  const newTerm = terms.find((t) => t.academicYear === "2031-2032");
+  await call("POST", `/terms/${newTerm.id}/activate`, { token: admin });
+
+  assert.equal((await move(s4, { [a.id]: s5a.id }, teacher)).status, 403);
+  assert.equal((await move(s4, { [a.id]: s6.id })).status, 400, "cannot skip a level");
+  assert.equal((await move(s4, { [a.id]: s5a.id, [b.id]: "nonsense" })).status, 400);
+  assert.equal((await ids(s5a)).length, 0, "a refused move changes nothing");
+
+  const preview = await call("GET", `/promotions/preview/${s4.id}`, { token: admin });
+  assert.deepEqual(preview.targets.map((t) => t.id).sort(), [s5a.id, s5b.id].sort());
+  assert.equal(preview.students.find((s) => s.id === a.id).pastResults[0].avgGrade, 66);
+
+  const done = await move(s4, { [a.id]: s5a.id, [b.id]: s5b.id, [rep.id]: "repeat", [gone.id]: "leave" });
+  assert.equal(done.status, 200, JSON.stringify(done));
+  assert.deepEqual([await ids(s4), await ids(s5a), await ids(s5b)], [[rep.id], [a.id], [b.id]]);
+  assert.equal((await call("GET", `/students/${gone.id}`, { token: admin })).status, 404);
+  assert.equal((await move(s5a, { [a.id]: s6.id })).status, 400, "not twice in one year");
+  assert.equal((await move(s4, { [rep.id]: s5a.id })).status, 400, "already decided");
+
+  await call("POST", `/terms/${terms[0].id}/activate`, { token: admin });
+  assert.equal((await move(s5a, { [a.id]: s6.id })).status, 400, "not after reopening an old term either");
+  await call("POST", `/terms/${newTerm.id}/activate`, { token: admin });
+
+  const { student } = await call("GET", `/students/${a.id}`, { token: admin });
+  assert.equal(student.level, "Senior 5");
+  assert.deepEqual(student.termHistory.map((r) => [r.level, r.avgGrade]), [["Senior 4", 66], ["Senior 5", null]]);
+  const old = (await call("GET", `/terms/${terms[0].id}/results`, { token: admin })).results;
+  assert.deepEqual([a, gone].map((s) => old.find((r) => r.id === s.id).level), ["Senior 4", "Senior 4"]);
+  const reused = await call("POST", "/students", { token: admin, body: { name: "X", email: "x@x.rw", regNo: gone.regNo, moduleId: s4.id } });
+  assert.equal(reused.status, 400, "a former student's number is not reused");
+
+  assert.equal((await call("POST", `/promotions/${done.moveId}/undo`, { token: admin })).status, 200);
+  assert.deepEqual(await ids(s4), [a, b, rep, gone].map((s) => s.id).sort());
+  assert.deepEqual([await ids(s5a), await ids(s5b)], [[], []]);
+  assert.equal((await call("POST", `/promotions/${done.moveId}/undo`, { token: admin })).status, 400);
+  assert.equal((await move(s4, { [a.id]: s5b.id })).status, 200, "can be decided again after undo");
 });

@@ -39,6 +39,7 @@ import AdminAttendance from "@/pages/admin/Attendance";
 import AdminAnalysis from "@/pages/admin/Analysis";
 import AdminAnnouncements from "@/pages/admin/Announcements";
 import AdminContactMessages from "@/pages/admin/ContactMessages";
+import AdminMoveClassesUp from "@/pages/admin/MoveClassesUp";
 import AdminReports from "@/pages/admin/Reports";
 import AdminAcademicPerformance from "@/pages/admin/AcademicPerformance";
 
@@ -147,6 +148,7 @@ export default function App() {
           <Route path="teachers" element={<AdminTeachers />} />
           <Route path="teachers/:id" element={<AdminTeacherDetail />} />
           <Route path="classes" element={<AdminModules />} />
+          <Route path="move-up" element={<AdminMoveClassesUp />} />
           <Route path="subjects" element={<AdminModules />} />
           <Route path="modules" element={<Navigate to="/admin/classes" replace />} />
           <Route path="attendance" element={<AdminAttendance />} />

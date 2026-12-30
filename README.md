@@ -137,6 +137,7 @@ Distributed under the MIT License. See `LICENSE` for more information.
 * **Parent portal:** Admin > Parents > *Login* creates (or resets) a parent's account. Parents sign in with their phone number. Children whose parent records share that number appear in the same account.
 * **SMS:** set `AT_USERNAME` and `AT_API_KEY` (Africa's Talking) in `backend/.env`; use `AT_USERNAME=sandbox` for testing. Without them, alerts are logged as "not configured" and nothing is sent. SMS waits during the quiet hours set in Settings.
 * **School terms:** Admin > Settings > *School Terms*. Add the terms, then start the current one. Attendance and marks belong to a term by their date, so starting a new term keeps the old results.
+* **Move classes up:** Admin > *Move Classes Up*. First start Term 1 of the new academic year, and make sure the next classes exist. Choose move, repeat or leave for each student. Every move can be undone.
 * **Tests:** `cd backend && npm test` runs against temporary data and a fake SMS provider.
 * **Storage:** with `DATABASE_URL` empty, data is in `backend/.local-db.json`. With it set, the same data is in the PostgreSQL table `app_state`, and every feature works. The older tables are not used or changed (`STORAGE_MODE=relational` still runs the older, limited routes).
 * **Move data to PostgreSQL:** `cd backend && npm run db:import` (refuses to overwrite existing data). `npm run db:export` saves a copy to a private file. The database also keeps the last 14 daily backups in `app_state_backups`.

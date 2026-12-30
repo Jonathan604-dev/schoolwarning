@@ -93,6 +93,7 @@ The system defines core user personas at **G.S NYAGATARE Secondary School**, eac
 * **Key Tasks:**
   * Registering students, parents/guardians, and teachers, and assigning teachers to classes and subjects.
   * Monitoring school-wide attendance, academic performance across classes, repeated absences, and early-warning reports.
+  * Setting up school terms, and moving students to their next class at the start of a new academic year. Each student can move up, repeat, or leave, and a move can be undone.
   * Reviewing teacher follow-up activities, approving school-wide announcements, monitoring parent engagement, setting school warning thresholds, and generating school reports.
 
 ### 👩‍🏫 3. Teacher at Secondary School
@@ -153,8 +154,6 @@ To scale the platform's impact, the G.S NYAGATARE Early Warning System can expan
   Integrating physical biometric logs (e.g., fingerprint or facial scanners at lecture halls) directly with the Express API. This removes manual attendance entry and provides real-time attendance tracking.
 * **LMS Integration:**
   Connecting with existing learning management systems (e.g., Moodle) to automatically sync online activity, assignment submissions, and forum participation.
-* **Class Promotion:**
-  Moving students to their next class automatically at the start of a new academic year.
 * **Student-Facing Mobile Dashboard:**
   A mobile application for students to track their attendance, check grade breakdowns, review tuition payments, and receive direct notifications from lecturers.
 * **Financial Payment Integration:**
@@ -331,7 +330,8 @@ erDiagram
 2. **Saved means saved.** The server confirms a change only after the database accepts it. If the database is unavailable, the user is told that the change was not saved.
 3. **Version check.** If another copy of the server has changed the data, the save is refused and the newer data is loaded.
 4. **Terms by date.** Attendance and marks belong to the term whose dates include them. Terms cannot overlap.
-5. **Results per subject.** Each subject keeps its own attendance and marks. The overall mark is the average of the student's subjects.
+5. **One move per year.** A student can be moved up only once in an academic year. Students who leave are kept in a separate list, so reports for past terms stay complete.
+6. **Results per subject.** Each subject keeps its own attendance and marks. The overall mark is the average of the student's subjects.
 
 ---
 
@@ -355,6 +355,7 @@ backend/
 │   └── aiService.js              # Groq AI connection
 ├── utils/
 │   ├── terms.js                  # School terms
+│   ├── promotion.js              # Moving classes up
 │   └── secret.js                 # PINs and passwords
 ├── scripts/data.js               # Import and export of school data
 ├── test/                         # Automated tests
@@ -601,11 +602,12 @@ When a teacher saves attendance or marks, the system decides whether parents sho
 ---
 
 ## 2.8 Testing
-The backend has 13 automated tests, run with `npm test`. They use temporary data and a simulated SMS provider. All 13 pass with file storage and with PostgreSQL. They cover:
+The backend has 14 automated tests, run with `npm test`. They use temporary data and a simulated SMS provider. All 14 pass with file storage and with PostgreSQL. They cover:
 
 * access rules for teachers, administrators and parents, and deactivated accounts;
 * PIN enrollment and limits on attempts;
 * results per subject and per term;
+* moving classes up, including repeating, leaving and undo;
 * SMS language, consent and repeated alerts;
 * risk calculation with missing data;
 * several people saving at the same time.
@@ -619,7 +621,6 @@ Further checks on a temporary PostgreSQL database covered a server restart, a da
 * The Kinyarwanda texts must be reviewed by a fluent speaker before use.
 * The new storage was tested on a temporary PostgreSQL database, not yet on Neon and Render.
 * The system has not yet been evaluated with teachers and parents over a full term, so its effect on absenteeism and performance has not been measured.
-* Students are not moved to the next class automatically at the end of the year.
 * The design is intended for one school.
 
 ---
