@@ -45,7 +45,7 @@ Built using a premium, ultra-modern client-side development stack to guarantee i
 * **Styling & Theme**: [Tailwind CSS v4.0](https://tailwindcss.com) (Modern CSS compiling, OKLCH fluid color palettes, and glassmorphism)
 * **State Management**: [Zustand](https://github.com/pmndrs/zustand) (Super-lightweight, reactive global stores)
 * **Routing**: [React Router DOM v7](https://reactrouter.com) (Declarative, client-side routing)
-* **UI Components**: Radix UI primitives & custom utility libraries ([Sonner](https://sonner.emilkowal.ski/), [Lucide Icons](https://lucide.dev/), [Recharts](https://recharts.org/) for beautiful visual dashboards)
+* **UI Components**: Own components with ([Sonner](https://sonner.emilkowal.ski/), [Lucide Icons](https://lucide.dev/), [Recharts](https://recharts.org/) for beautiful visual dashboards)
 
 ---
 
@@ -73,7 +73,6 @@ gs-nyagatare-ews/
 ├── src/
 │   ├── components/        # Reusable UI components (shared & feature-specific)
 │   ├── constants/         # Roles, status codes, and environment variables
-│   ├── hooks/             # Custom React Hooks (theme, browser tools)
 │   ├── layouts/           # Page wrappers (SuperAdmin, Admin, Teacher)
 │   ├── lib/               # Third-party configurations & utilities
 │   ├── pages/             # Page screens (Dashboard, Campuses, Auth, etc.)

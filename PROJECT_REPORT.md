@@ -404,8 +404,7 @@ The frontend is built as a single-page application focused on high performance a
 ```text
 src/
 ├── components/           # Reusable UI components
-│   ├── ui/               # Radix UI primitives (Dialog, Tabs, Slider)
-│   └── shared/           # Sidebar, Navbar, ThemeToggle
+│   └── shared/           # Terms, absence messages, support list, theme
 ├── layouts/              # Core layout shells
 │   ├── SuperAdminLayout  # Global navigation sidebar
 │   ├── AdminLayout       # Campus navigation sidebar
