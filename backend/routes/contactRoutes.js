@@ -88,7 +88,7 @@ router.post("/", async (req, res, next) => {
     };
     list.unshift(entry);
     await writeSettingJson("contactMessages", list);
-    req.app.get("io")?.emit("db_change", { type: "contact_message_change", data: entry });
+    req.app.get("io")?.emit("db_change", { type: "contact_message_change", id: entry.id });
     res.status(201).json({
       success: true,
       message: "Message received! G.S NYAGATARE administration will respond shortly.",
@@ -125,7 +125,7 @@ router.patch("/messages/:id", protect, authorize("CAMPUS_ADMIN", "SUPER_ADMIN"),
       }
     }
     await writeSettingJson("contactMessages", list);
-    req.app.get("io")?.emit("db_change", { type: "contact_message_change", data: msg });
+    req.app.get("io")?.emit("db_change", { type: "contact_message_change", id: msg.id });
     res.status(200).json({ success: true, message: "Message updated.", contact: msg });
   } catch (err) {
     next(err);

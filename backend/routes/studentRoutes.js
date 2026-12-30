@@ -13,12 +13,13 @@ import {
   reanalyzeAllStudents,
 } from "../controllers/studentController.js";
 import { protect, authorize } from "../middleware/auth.js";
+import { enrollmentLimiter } from "../middleware/rateLimit.js";
 
 const router = express.Router();
 
 // Public Student Portal routes (no token required, authenticated by Registration Number)
-router.post("/verify-enrollment", verifyEnrollment);
-router.post("/enroll", enrollStudent);
+router.post("/verify-enrollment", enrollmentLimiter, verifyEnrollment);
+router.post("/enroll", enrollmentLimiter, enrollStudent);
 
 // Apply auth protection to all administrative routes below
 router.use(protect);

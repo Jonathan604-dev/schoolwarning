@@ -465,7 +465,7 @@ export const createStudent = async (req, res, next) => {
     // Emit real-time DB change event via Socket.io
     const io = req.app.get("io");
     if (io) {
-      io.emit("db_change", { type: "student_change", action: "create", data: newStudent });
+      io.emit("db_change", { type: "student_change", action: "create", id: newStudent.id });
     }
 
     res.status(201).json({
@@ -650,7 +650,7 @@ export const updateStudent = async (req, res, next) => {
     // Emit real-time DB change event via Socket.io
     const io = req.app.get("io");
     if (io) {
-      io.emit("db_change", { type: "student_change", action: "update", data: updatedStudent });
+      io.emit("db_change", { type: "student_change", action: "update", id: updatedStudent.id });
     }
 
     res.status(200).json({
@@ -838,39 +838,16 @@ export const verifyEnrollment = async (req, res, next) => {
     }));
     const enrolledModules = mappedModules.filter((m) => enrolledModuleIds.includes(m.id));
 
-    const interventionsRes = await query(
-      "SELECT id, type, note, status, date FROM interventions WHERE student_id = $1 ORDER BY created_at DESC LIMIT 6",
-      [s.id]
-    );
-
     res.status(200).json({
       success: true,
       student: {
         id: s.id,
         name: s.name,
-        email: s.email,
         department: s.department,
         level: s.level,
         regNo: effectiveRegNo,
         campus: "Nyagatare",
-        attendance: isNaN(parseFloat(s.attendance)) ? 0 : parseFloat(s.attendance),
-        avgGrade: isNaN(parseFloat(s.avg_grade)) ? 0 : parseFloat(s.avg_grade),
-        cat: isNaN(parseFloat(s.cat_mark)) ? 0 : parseFloat(s.cat_mark),
-        exam: isNaN(parseFloat(s.exam_mark)) ? 0 : parseFloat(s.exam_mark),
-        discipline: s.discipline || "Good",
-        riskLevel: s.risk_level || "Low",
-        confidenceScore: isNaN(parseFloat(s.confidence_score)) ? 90 : parseFloat(s.confidence_score),
-        aiDescription: s.ai_description || null,
-        aiRecommendations: s.ai_recommendations || [],
         enrolledModules,
-        recentAttendance: [],
-        interventions: interventionsRes.rows.map((i) => ({
-          id: i.id,
-          type: i.type,
-          note: i.note,
-          status: i.status,
-          date: i.date ? new Date(i.date).toISOString().split("T")[0] : ""
-        })),
       },
       enrolledModuleIds,
       modules: mappedModules
@@ -905,12 +882,22 @@ export const enrollStudent = async (req, res, next) => {
       });
     }
 
+    // Reject unknown modules before touching existing enrollments
+    const uniqueModuleIds = [...new Set(moduleIds)];
+    const validRes = await query("SELECT id FROM modules WHERE id = ANY($1)", [uniqueModuleIds]);
+    if (validRes.rows.length !== uniqueModuleIds.length) {
+      return res.status(400).json({
+        success: false,
+        message: "One or more selected subjects do not exist."
+      });
+    }
+
     // 1. Delete all previous enrollments for this student
     await query("DELETE FROM student_enrollments WHERE student_id = $1", [studentId]);
 
     // 2. Insert new enrollments
-    if (moduleIds.length > 0) {
-      const insertPromises = moduleIds.map((modId) => {
+    if (uniqueModuleIds.length > 0) {
+      const insertPromises = uniqueModuleIds.map((modId) => {
         const enrollmentId = `se-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`;
         return query(
           "INSERT INTO student_enrollments (id, student_id, module_id) VALUES ($1, $2, $3)",
@@ -920,7 +907,7 @@ export const enrollStudent = async (req, res, next) => {
       await Promise.all(insertPromises);
 
       // Link one of the modules as the default primary module_id in the students table to avoid breaking legacy queries
-      await query("UPDATE students SET module_id = $1 WHERE id = $2", [moduleIds[0], studentId]);
+      await query("UPDATE students SET module_id = $1 WHERE id = $2", [uniqueModuleIds[0], studentId]);
     } else {
       await query("UPDATE students SET module_id = NULL WHERE id = $2", [studentId]);
     }

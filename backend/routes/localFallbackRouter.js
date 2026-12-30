@@ -4,6 +4,7 @@ import jwt from "jsonwebtoken";
 import fs from "fs";
 import path from "path";
 import { protect, authorize } from "../middleware/auth.js";
+import { enrollmentLimiter } from "../middleware/rateLimit.js";
 import { calculateStudentRisk } from "../services/riskAnalysisService.js";
 import { sendParentIssueEmail } from "../services/emailService.js";
 import { DEFAULT_SYSTEM_SETTINGS, DEFAULT_ROLES_MATRIX } from "./settingsRoutes.js";
@@ -657,8 +658,42 @@ function enrichStudentDetail(db, student) {
   };
 }
 
+// The enrollment portal is public and keyed on guessable IDs, so it must never
+// return contacts, marks, attendance, risk data or staff notes.
 function buildStudentEnrollmentPayload(db, student) {
-  return enrichStudentDetail(db, student);
+  const detail = enrichStudentDetail(db, student);
+  const publicModule = (m) => ({
+    id: m.id,
+    code: m.code,
+    name: m.name,
+    department: m.department,
+    level: m.level,
+    teacherName: m.teacherName,
+  });
+  return {
+    student: {
+      id: student.id,
+      name: student.name,
+      regNo: student.regNo,
+      level: student.level,
+      department: student.department,
+      campus: student.campus,
+      enrolledModules: detail.student.enrolledModules.map(publicModule),
+    },
+    modules: detail.modules.map(publicModule),
+    enrolledModuleIds: detail.enrolledModuleIds,
+  };
+}
+
+function withoutPasswordHash({ password_hash: _ph, ...user }) {
+  return user;
+}
+
+// Copies only the listed keys, so request bodies cannot set internal fields.
+function assignAllowed(target, body, allowedKeys) {
+  for (const key of allowedKeys) {
+    if (body?.[key] !== undefined) target[key] = body[key];
+  }
 }
 
 function readDb() {
@@ -996,11 +1031,9 @@ export function createLocalFallbackRouter() {
     const user = db.users.find((u) => u.id === req.user.id);
     if (!user) return res.status(404).json({ success: false, message: "User not found." });
 
-    if (currentPassword !== undefined) {
-      const isMatch = await bcrypt.compare(String(currentPassword), user.password_hash || "");
-      if (!isMatch) {
-        return res.status(400).json({ success: false, message: "Current password is incorrect." });
-      }
+    const isMatch = await bcrypt.compare(String(currentPassword || ""), user.password_hash || "");
+    if (!isMatch) {
+      return res.status(400).json({ success: false, message: "Current password is incorrect." });
     }
 
     user.password_hash = await bcrypt.hash(String(newPassword), 10);
@@ -1712,7 +1745,7 @@ export function createLocalFallbackRouter() {
   });
 
   // USERS & ACCESS CONTROL
-  router.get("/users", protect, (req, res) => {
+  router.get("/users", protect, authorize("SUPER_ADMIN"), (req, res) => {
     const db = readDb();
     const role = req.query.role ? String(req.query.role).toUpperCase() : null;
     const users = db.users
@@ -2031,7 +2064,10 @@ export function createLocalFallbackRouter() {
     const db = readDb();
     const parent = (db.parents || []).find((p) => p.id === req.params.id);
     if (!parent) return res.status(404).json({ success: false, message: "Parent/Guardian not found." });
-    Object.assign(parent, req.body);
+    assignAllowed(parent, req.body, [
+      "name", "phone", "email", "relationship", "residence", "preferredLanguage",
+      "studentId", "studentName", "engagementStatus",
+    ]);
     if (req.body.studentId) {
       const st = db.students.find((s) => s.id === req.body.studentId);
       if (st) {
@@ -2177,23 +2213,24 @@ export function createLocalFallbackRouter() {
     const db = readDb();
     return res.status(200).json({ success: true, departments: db.departments });
   });
-  router.post("/departments", protect, (req, res) => {
+  router.post("/departments", protect, authorize("CAMPUS_ADMIN", "SUPER_ADMIN"), (req, res) => {
     const db = readDb();
-    const dept = { id: `dept-${Date.now()}`, ...req.body, campus: req.body.campus || "Nyagatare" };
+    const dept = { id: `dept-${Date.now()}`, campus: "Nyagatare" };
+    assignAllowed(dept, req.body, ["name", "code", "head", "campus"]);
     db.departments.push(dept);
     writeDb(db);
     emitChange(req, "department_change", { id: dept.id });
     return res.status(201).json({ success: true, department: dept });
   });
-  router.put("/departments/:id", protect, (req, res) => {
+  router.put("/departments/:id", protect, authorize("CAMPUS_ADMIN", "SUPER_ADMIN"), (req, res) => {
     const db = readDb();
     const dept = db.departments.find((d) => d.id === req.params.id);
     if (!dept) return res.status(404).json({ success: false, message: "Department not found." });
-    Object.assign(dept, req.body);
+    assignAllowed(dept, req.body, ["name", "code", "head", "campus"]);
     writeDb(db);
     return res.status(200).json({ success: true, department: dept });
   });
-  router.delete("/departments/:id", protect, (req, res) => {
+  router.delete("/departments/:id", protect, authorize("CAMPUS_ADMIN", "SUPER_ADMIN"), (req, res) => {
     const db = readDb();
     db.departments = db.departments.filter((d) => d.id !== req.params.id);
     writeDb(db);
@@ -2219,37 +2256,61 @@ export function createLocalFallbackRouter() {
     const db = readDb();
     const t = db.users.find((u) => u.id === req.params.id && u.role === "TEACHER");
     if (!t) return res.status(404).json({ success: false, message: "Teacher not found." });
-    return res.status(200).json({ success: true, teacher: t, modules: db.modules.filter((m) => m.createdBy === t.id) });
+    return res.status(200).json({ success: true, teacher: withoutPasswordHash(t), modules: db.modules.filter((m) => m.createdBy === t.id) });
   });
-  router.post("/teachers", protect, async (req, res) => {
+  router.post("/teachers", protect, authorize("CAMPUS_ADMIN", "SUPER_ADMIN"), async (req, res) => {
     const db = readDb();
+    const { name, email, phone, department, password } = req.body || {};
+    const cleanEmail = String(email || "").trim().toLowerCase();
+    if (!name || !cleanEmail || !password) {
+      return res.status(400).json({ success: false, message: "Name, email and an initial password are required." });
+    }
+    if (String(password).length < 6) {
+      return res.status(400).json({ success: false, message: "Initial password must be at least 6 characters." });
+    }
+    if (db.users.some((u) => String(u.email || "").toLowerCase() === cleanEmail)) {
+      return res.status(400).json({ success: false, message: "An account with this email already exists." });
+    }
     const teacher = {
       id: `user-t-${Date.now()}`,
-      name: req.body.name,
-      email: req.body.email,
-      password_hash: await bcrypt.hash("Teach@123", 10),
+      name: String(name).trim(),
+      email: cleanEmail,
+      password_hash: await bcrypt.hash(String(password), 10),
       role: "TEACHER",
       campus: "Nyagatare",
-      department: req.body.department || "Mathematics & Sciences",
-      phone: req.body.phone || "+250 788 000 000",
+      department: department || "Mathematics & Sciences",
+      phone: phone || "+250 788 000 000",
       is_first_login: true,
       created_at: new Date().toISOString(),
     };
     db.users.push(teacher);
     writeDb(db);
     emitChange(req, "teacher_change", { id: teacher.id });
-    return res.status(201).json({ success: true, teacher });
+    return res.status(201).json({ success: true, teacher: withoutPasswordHash(teacher) });
   });
-  router.put("/teachers/:id", protect, (req, res) => {
+  router.put("/teachers/:id", protect, authorize("CAMPUS_ADMIN", "SUPER_ADMIN"), (req, res) => {
     const db = readDb();
-    const t = db.users.find((u) => u.id === req.params.id);
+    const t = db.users.find((u) => u.id === req.params.id && u.role === "TEACHER");
     if (!t) return res.status(404).json({ success: false, message: "Teacher not found." });
-    Object.assign(t, req.body);
+    if (req.body?.email !== undefined) {
+      const cleanEmail = String(req.body.email).trim().toLowerCase();
+      if (!cleanEmail.includes("@")) {
+        return res.status(400).json({ success: false, message: "Please provide a valid email address." });
+      }
+      if (db.users.some((u) => u.id !== t.id && String(u.email || "").toLowerCase() === cleanEmail)) {
+        return res.status(400).json({ success: false, message: "Another user already uses that email." });
+      }
+      t.email = cleanEmail;
+    }
+    assignAllowed(t, req.body, ["name", "phone", "department"]);
     writeDb(db);
-    return res.status(200).json({ success: true, teacher: t });
+    return res.status(200).json({ success: true, teacher: withoutPasswordHash(t) });
   });
-  router.delete("/teachers/:id", protect, (req, res) => {
+  router.delete("/teachers/:id", protect, authorize("CAMPUS_ADMIN", "SUPER_ADMIN"), (req, res) => {
     const db = readDb();
+    if (!db.users.some((u) => u.id === req.params.id && u.role === "TEACHER")) {
+      return res.status(404).json({ success: false, message: "Teacher not found." });
+    }
     db.users = db.users.filter((u) => u.id !== req.params.id);
     writeDb(db);
     return res.status(200).json({ success: true, message: "Teacher removed." });
@@ -2453,8 +2514,9 @@ export function createLocalFallbackRouter() {
         message: "Access denied: This subject/class is outside your assigned responsibilities.",
       });
     }
-    Object.assign(mod, req.body);
-    if (req.body.teacherId) {
+    assignAllowed(mod, req.body, ["code", "name", "department", "semester", "level", "maxCat", "maxExam"]);
+    // Only administrators (or staff with all-class access) may reassign a class.
+    if (req.body.teacherId && hasExtraAccess(db, req.user)) {
       const assignedTeacher = db.users.find((u) => u.id === req.body.teacherId);
       mod.teacherId = req.body.teacherId;
       mod.teacherName = assignedTeacher?.name || mod.teacherName;
@@ -2479,7 +2541,7 @@ export function createLocalFallbackRouter() {
   });
 
   // STUDENTS & ENROLLMENT & INTERVENTIONS
-  router.post("/students/verify-enrollment", (req, res) => {
+  router.post("/students/verify-enrollment", enrollmentLimiter, (req, res) => {
     const { regNo, studentId } = req.body || {};
     const db = readDb();
     const clean = String(regNo || studentId || "").trim().toLowerCase();
@@ -2500,9 +2562,15 @@ export function createLocalFallbackRouter() {
     const payload = buildStudentEnrollmentPayload(db, student);
     return res.status(200).json({ success: true, ...payload });
   });
-  router.post("/students/enroll", (req, res) => {
-    const { studentId, moduleIds = [] } = req.body || {};
+  router.post("/students/enroll", enrollmentLimiter, (req, res) => {
+    const { studentId, moduleIds } = req.body || {};
+    if (!studentId || !Array.isArray(moduleIds)) {
+      return res.status(400).json({ success: false, message: "Student ID and target modules array are required." });
+    }
     const db = readDb();
+    if (moduleIds.some((mId) => !db.modules.some((m) => m.id === mId))) {
+      return res.status(400).json({ success: false, message: "One or more selected subjects do not exist." });
+    }
     const student = db.students.find((s) => s.id === studentId);
     if (!student) {
       return res.status(404).json({ success: false, message: "Student profile not found." });
@@ -2525,7 +2593,7 @@ export function createLocalFallbackRouter() {
     }
     return res.status(200).json({ success: true, interventions: list });
   });
-  router.post("/students/re-analyze-all", protect, async (req, res) => {
+  router.post("/students/re-analyze-all", protect, authorize("CAMPUS_ADMIN", "SUPER_ADMIN"), async (req, res) => {
     const db = readDb();
     for (const s of db.students) {
       const r = await calculateStudentRisk(s.attendance, s.avgGrade, {
@@ -2794,7 +2862,15 @@ export function createLocalFallbackRouter() {
       req.body.exam !== undefined ||
       req.body.avgGrade !== undefined ||
       req.body.attendance !== undefined;
-    Object.assign(s, req.body);
+    assignAllowed(s, req.body, [
+      "name", "email", "gender", "dateOfBirth", "years", "academicYear", "department", "level",
+      "attendance", "avgGrade", "cat", "exam", "discipline",
+      "fatherName", "fatherPhone", "fatherEmail", "motherName", "motherPhone", "motherEmail",
+      "parentName", "parentPhone", "parentEmail",
+      "district", "sector", "cell", "village",
+    ]);
+    // Moving a student between classes or renumbering them is an administrator action.
+    if (hasExtraAccess(db, req.user)) assignAllowed(s, req.body, ["moduleId", "regNo", "parentId"]);
 
     if (req.body.cat !== undefined || req.body.exam !== undefined || req.body.avgGrade !== undefined) {
       s.marksRecorded = true;

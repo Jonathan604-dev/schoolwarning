@@ -31,9 +31,9 @@ In the **Environment** tab of your Render Web Service, add the following key-val
 | Key | Example Value | Description |
 | :--- | :--- | :--- |
 | `NODE_ENV` | `production` | Production environment flag |
-| `JWT_SECRET` | `uk_retention_intelligence_secret_key_2026` | Keep secure for session encryption |
-| `DATABASE_URL` | `postgresql://neondb_owner:npg_IWZvQR27MNje@ep-sweet-heart-ap6zphxq-pooler.c-7.us-east-1.aws.neon.tech/ealywarning?sslmode=require` | Your Postgres Neon connection URL |
-| `GROQ_API_KEY` | `gsk_HMFb1zCH1...` | Active AI insights Groq engine key |
+| `JWT_SECRET` | `(paste a long random value)` | Keep secure for session encryption |
+| `DATABASE_URL` | `postgresql://USER:PASSWORD@HOST/DATABASE?sslmode=require` | Your Postgres Neon connection URL |
+| `GROQ_API_KEY` | `(your Groq key)` | Active AI insights Groq engine key |
 
 4. Click **Create Web Service**. Render will now automatically fetch your code, configure the database pool, check the server health, and allocate a live URL like:
    `https://gs-nyagatare-ews-backend.onrender.com`

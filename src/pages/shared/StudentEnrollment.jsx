@@ -4,7 +4,6 @@ import {
   Search,
   CheckCircle2,
   AlertCircle,
-  BookOpen,
   ArrowRight,
   ArrowLeft,
   User,
@@ -12,12 +11,6 @@ import {
   Sparkles,
   Sun,
   Moon,
-  ShieldAlert,
-  AlertTriangle,
-  Calendar,
-  Award,
-  Phone,
-  HeartHandshake,
   GraduationCap,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -127,20 +120,6 @@ export default function StudentEnrollment() {
     setAvailableModules([]);
     setSelectedModuleIds([]);
     setSuccessState(false);
-  };
-
-  const getRiskBadgeClass = (level) => {
-    if (level === "High") return "bg-red-500/15 text-red-600 dark:text-red-400 border-red-500/25";
-    if (level === "Medium") return "bg-amber-500/15 text-amber-600 dark:text-amber-400 border-amber-500/25";
-    return "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border-emerald-500/25";
-  };
-
-  const getStatusBadgeClass = (status) => {
-    const val = String(status || "").toLowerCase();
-    if (val === "present") return "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400";
-    if (val === "absent") return "bg-red-500/15 text-red-600 dark:text-red-400";
-    if (val === "late") return "bg-amber-500/15 text-amber-600 dark:text-amber-400";
-    return "bg-primary/15 text-primary";
   };
 
   return (
@@ -254,7 +233,7 @@ export default function StudentEnrollment() {
                 </div>
                 <h1 className="text-xl sm:text-2xl font-extrabold">Check Student Profile &amp; Enroll</h1>
                 <p className="text-xs sm:text-sm opacity-90 mt-1">
-                  Enter your Registration Number or Student ID to view your current school information, attendance, marks, and enrolled subjects.
+                  Enter your Registration Number or Student ID to view your class and choose your subjects.
                 </p>
               </div>
 
@@ -320,7 +299,7 @@ export default function StudentEnrollment() {
                         </span>
                       </div>
                       <p className="text-xs sm:text-sm opacity-90 mt-1">
-                        ID: <span className="font-mono font-semibold">{student.id}</span> &bull; {student.email}
+                        ID: <span className="font-mono font-semibold">{student.id}</span>
                       </p>
                     </div>
                   </div>
@@ -339,18 +318,6 @@ export default function StudentEnrollment() {
                     <strong className="text-muted-foreground">Class Level:</strong>{" "}
                     <span className="font-bold text-foreground">{student.level || "Senior 1"}</span>
                   </span>
-                  {student.years && (
-                    <span>
-                      <strong className="text-muted-foreground">Academic Year:</strong>{" "}
-                      <span className="font-bold text-foreground">{student.years}</span>
-                    </span>
-                  )}
-                  {student.dateOfBirth && (
-                    <span>
-                      <strong className="text-muted-foreground">Date of Birth:</strong>{" "}
-                      <span className="font-bold text-foreground">{student.dateOfBirth}</span>
-                    </span>
-                  )}
                   <span>
                     <strong className="text-muted-foreground">Stream / Department:</strong>{" "}
                     <span className="font-bold text-foreground">{student.department || "General"}</span>
@@ -359,200 +326,12 @@ export default function StudentEnrollment() {
                     <strong className="text-muted-foreground">School:</strong>{" "}
                     <span className="font-bold text-foreground">G.S NYAGATARE ({student.campus || "Nyagatare"})</span>
                   </span>
-                  <span>
-                    <strong className="text-muted-foreground">Conduct / Discipline:</strong>{" "}
-                    <span className="font-bold text-secondary">{student.discipline || "Good"}</span>
-                  </span>
                 </div>
               </div>
 
-              {/* Current Attendance & Marks KPIs */}
-              <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-                <div className="rounded-xl border border-border bg-card p-4 shadow-xs">
-                  <div className="flex items-center justify-between text-xs font-semibold text-muted-foreground">
-                    <span>Attendance Rate</span>
-                    <Calendar className="h-4 w-4 text-primary" />
-                  </div>
-                  <div className="mt-2 text-2xl font-extrabold text-foreground">
-                    {student.attendance ?? 0}%
-                  </div>
-                  <p className="text-[11px] text-muted-foreground mt-1">
-                    Missed days recorded: <strong className="text-foreground">{student.missedDays ?? 0}</strong>
-                  </p>
-                </div>
-
-                <div className="rounded-xl border border-border bg-card p-4 shadow-xs">
-                  <div className="flex items-center justify-between text-xs font-semibold text-muted-foreground">
-                    <span>CAT Score</span>
-                    <BookOpen className="h-4 w-4 text-secondary" />
-                  </div>
-                  <div className="mt-2 text-2xl font-extrabold text-foreground">
-                    {student.cat ?? 0} <span className="text-xs font-medium text-muted-foreground">/ 40</span>
-                  </div>
-                  <p className="text-[11px] text-muted-foreground mt-1">Continuous Assessment Total</p>
-                </div>
-
-                <div className="rounded-xl border border-border bg-card p-4 shadow-xs">
-                  <div className="flex items-center justify-between text-xs font-semibold text-muted-foreground">
-                    <span>Exam Score</span>
-                    <Award className="h-4 w-4 text-primary" />
-                  </div>
-                  <div className="mt-2 text-2xl font-extrabold text-foreground">
-                    {student.exam ?? 0} <span className="text-xs font-medium text-muted-foreground">/ 60</span>
-                  </div>
-                  <p className="text-[11px] text-muted-foreground mt-1">End-of-Term Examination</p>
-                </div>
-
-                <div className="rounded-xl border border-border bg-card p-4 shadow-xs">
-                  <div className="flex items-center justify-between text-xs font-semibold text-muted-foreground">
-                    <span>Overall Average &amp; Status</span>
-                    {student.riskLevel === "High" ? (
-                      <ShieldAlert className="h-4 w-4 text-red-500" />
-                    ) : student.riskLevel === "Medium" ? (
-                      <AlertTriangle className="h-4 w-4 text-amber-500" />
-                    ) : (
-                      <CheckCircle2 className="h-4 w-4 text-emerald-500" />
-                    )}
-                  </div>
-                  <div className="mt-2 flex items-center gap-2.5">
-                    <span className="text-2xl font-extrabold text-foreground">{student.avgGrade ?? 0}%</span>
-                    <span className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-[10px] font-bold uppercase ${getRiskBadgeClass(student.riskLevel)}`}>
-                      {student.riskLevel || "Low"} Risk
-                    </span>
-                  </div>
-                  <p className="text-[11px] text-muted-foreground mt-1">Early warning academic status</p>
-                </div>
-              </div>
-
-              {/* Guardian Details, Attendance History & School Follow-Ups */}
-              <div className="grid gap-6 md:grid-cols-2">
-                <div className="rounded-2xl border border-border bg-card p-5 shadow-xs space-y-4">
-                  <h2 className="text-sm font-extrabold text-foreground flex items-center gap-2">
-                    <Phone className="h-4 w-4 text-secondary" /> Parent / Guardian &amp; Advisory Summary
-                  </h2>
-
-                  <div className="rounded-xl border border-border bg-muted/30 p-3.5 space-y-1.5 text-xs">
-                    <div className="flex justify-between gap-2">
-                      <span className="text-muted-foreground">Registered Guardian(s):</span>
-                      <span className="font-bold text-foreground text-right">{student.parentName || "Not linked yet"}</span>
-                    </div>
-                    {student.fatherName && (
-                      <div className="flex justify-between gap-2">
-                        <span className="text-muted-foreground">Father:</span>
-                        <span className="font-semibold text-foreground text-right">
-                          {student.fatherName}
-                          {student.fatherPhone ? ` (${student.fatherPhone})` : ""}
-                          {student.fatherEmail ? ` • ${student.fatherEmail}` : ""}
-                        </span>
-                      </div>
-                    )}
-                    {student.motherName && (
-                      <div className="flex justify-between gap-2">
-                        <span className="text-muted-foreground">Mother:</span>
-                        <span className="font-semibold text-foreground text-right">
-                          {student.motherName}
-                          {student.motherPhone ? ` (${student.motherPhone})` : ""}
-                          {student.motherEmail ? ` • ${student.motherEmail}` : ""}
-                        </span>
-                      </div>
-                    )}
-                    <div className="flex justify-between gap-2">
-                      <span className="text-muted-foreground">SMS Contact Number:</span>
-                      <span className="font-mono font-semibold text-foreground">{student.parentPhone || "N/A"}</span>
-                    </div>
-                    {student.parentEmail && (
-                      <div className="flex justify-between gap-2">
-                        <span className="text-muted-foreground">Parent Email:</span>
-                        <span className="font-semibold text-foreground">{student.parentEmail}</span>
-                      </div>
-                    )}
-                    {(student.district || student.sector || student.cell || student.village) && (
-                      <div className="flex justify-between gap-2 pt-1 border-t border-border/50">
-                        <span className="text-muted-foreground">Home Address:</span>
-                        <span className="font-semibold text-foreground text-right">
-                          {[student.village, student.cell, student.sector, student.district].filter(Boolean).join(", ")}
-                        </span>
-                      </div>
-                    )}
-                  </div>
-
-                  {student.aiDescription && (
-                    <div className="rounded-xl border border-primary/20 bg-primary/5 p-3.5 text-xs space-y-1.5">
-                      <span className="font-bold text-primary block">Current Early Warning Summary</span>
-                      <p className="text-muted-foreground leading-relaxed">{student.aiDescription}</p>
-                    </div>
-                  )}
-
-                  {Array.isArray(student.enrolledModules) && student.enrolledModules.length > 0 && (
-                    <div className="space-y-2">
-                      <span className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground block">
-                        Currently Enrolled Subjects ({student.enrolledModules.length})
-                      </span>
-                      <div className="flex flex-wrap gap-2">
-                        {student.enrolledModules.map((mod) => (
-                          <span
-                            key={mod.id}
-                            className="inline-flex items-center gap-1.5 rounded-full bg-secondary/10 border border-secondary/25 px-3 py-1 text-[11px] font-semibold text-secondary"
-                          >
-                            <CheckCircle2 className="h-3 w-3" /> {mod.code} — {mod.name}
-                          </span>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-                </div>
-
-                <div className="rounded-2xl border border-border bg-card p-5 shadow-xs space-y-4">
-                  <h2 className="text-sm font-extrabold text-foreground flex items-center gap-2">
-                    <HeartHandshake className="h-4 w-4 text-primary" /> Recent Attendance &amp; Interventions
-                  </h2>
-
-                  {Array.isArray(student.recentAttendance) && student.recentAttendance.length > 0 ? (
-                    <div className="space-y-2">
-                      <span className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground block">
-                        Recent Roll Call History
-                      </span>
-                      <div className="space-y-1.5">
-                        {student.recentAttendance.map((att) => (
-                          <div
-                            key={att.id}
-                            className="flex items-center justify-between gap-2 rounded-lg border border-border bg-background/60 px-3 py-2 text-xs"
-                          >
-                            <div>
-                              <span className="font-semibold text-foreground">{att.moduleCode || att.moduleName}</span>
-                              <span className="text-[11px] text-muted-foreground ml-2">{att.date}</span>
-                            </div>
-                            <span className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase ${getStatusBadgeClass(att.status)}`}>
-                              {att.status}
-                            </span>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                  ) : (
-                    <p className="text-xs text-muted-foreground">No individual roll-call session entries logged yet.</p>
-                  )}
-
-                  {Array.isArray(student.interventions) && student.interventions.length > 0 && (
-                    <div className="space-y-2 pt-2 border-t border-border">
-                      <span className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground block">
-                        Recent School Follow-Ups ({student.interventions.length})
-                      </span>
-                      <div className="space-y-1.5 max-h-40 overflow-y-auto pr-1">
-                        {student.interventions.map((item) => (
-                          <div key={item.id} className="rounded-lg border border-border bg-background/60 p-2.5 text-xs space-y-0.5">
-                            <div className="flex items-center justify-between gap-2">
-                              <span className="font-bold text-foreground">{item.type}</span>
-                              <span className="text-[10px] font-semibold text-secondary">{item.status}</span>
-                            </div>
-                            <p className="text-[11px] text-muted-foreground">{item.note}</p>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-                </div>
-              </div>
+              <p className="text-xs text-muted-foreground">
+                Marks, attendance and guardian details are private. Please ask your Class Teacher for them.
+              </p>
 
               {/* Subject Self-Enrollment Section */}
               <div className="rounded-2xl border border-border bg-card p-6 shadow-sm space-y-4">

@@ -40,3 +40,5 @@ backend/.local-db.json
 scratch/
 *.zip
 
+# Local student data and accounts
+.local-db.json

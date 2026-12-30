@@ -125,7 +125,7 @@ export const createTeacher = async (req, res, next) => {
     // Broadcast change via Socket.io and invalidate cache
     const io = req.app.get("io");
     if (io) {
-      io.emit("db_change", { type: "teacher_change", action: "create", data: newTeacher });
+      io.emit("db_change", { type: "teacher_change", action: "create", id: newTeacher.id });
     }
 
     invalidateCache("teachers_list");
@@ -266,7 +266,7 @@ export const updateTeacher = async (req, res, next) => {
     // Broadcast change via Socket.io and invalidate cache
     const io = req.app.get("io");
     if (io) {
-      io.emit("db_change", { type: "teacher_change", action: "update", data: updatedTeacher });
+      io.emit("db_change", { type: "teacher_change", action: "update", id: updatedTeacher.id });
     }
 
     invalidateCache("teachers_list");

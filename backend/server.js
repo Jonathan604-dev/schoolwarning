@@ -28,7 +28,16 @@ import contactRoutes from "./routes/contactRoutes.js";
 // Load environment variables
 dotenv.config();
 
+// The code contains a public development secret; never sign production tokens with it.
+if (process.env.NODE_ENV === "production" && (!process.env.JWT_SECRET || process.env.JWT_SECRET === "uk_retention_intelligence_secret_key_2026")) {
+  console.error("[SECURITY] JWT_SECRET must be set to a private value in production. Refusing to start.");
+  process.exit(1);
+}
+
 const app = express();
+
+// Render sits behind one proxy; without this every visitor shares the same req.ip.
+if (process.env.RENDER_EXTERNAL_URL) app.set("trust proxy", 1);
 const PORT = process.env.PORT || 5000;
 
 // Create HTTP server wrapping Express app
