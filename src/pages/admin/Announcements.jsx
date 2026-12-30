@@ -90,6 +90,7 @@ export default function Announcements() {
   };
 
   const handleDelete = async (id) => {
+    if (!window.confirm("Delete this notice? It cannot be brought back.")) return;
     try {
       const res = await announcementAPI.delete(id);
       if (res?.success) {

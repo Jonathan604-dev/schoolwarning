@@ -3,6 +3,8 @@ dotenv.config();
 
 const GROQ_API_URL = "https://api.groq.com/openai/v1/chat/completions";
 
+export const isAiConfigured = () => Boolean(process.env.GROQ_API_KEY) && process.env.GROQ_API_KEY !== "your_groq_api_key_here";
+
 /**
  * Call Groq Cloud API for chat completion
  * @param {Array} messages - Chat messages structure
@@ -11,9 +13,7 @@ const GROQ_API_URL = "https://api.groq.com/openai/v1/chat/completions";
  */
 export const callGroq = async (messages, options = {}) => {
   const apiKey = process.env.GROQ_API_KEY;
-  if (!apiKey || apiKey === "your_groq_api_key_here") {
-    return null;
-  }
+  if (!isAiConfigured()) return null;
 
   try {
     const response = await fetch(GROQ_API_URL, {

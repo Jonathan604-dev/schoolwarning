@@ -22,6 +22,7 @@ import { useModuleStore } from "@/stores/moduleStore";
 import { useAuthStore } from "@/stores/authStore";
 import { studentAPI, settingsAPI } from "@/lib/api";
 import { socket } from "@/lib/socket";
+import { attendanceOf, average, catAndExam, marksOf, percent } from "@/lib/results";
 
 const CACHE_TTL_MS = 60 * 1000;
 
@@ -300,18 +301,14 @@ export default function TeacherReports() {
     if (total === 0) {
       return {
         total: 0,
-        avgAttendance: 0,
-        avgGrade: 0,
+        avgAttendance: null,
+        avgGrade: null,
         atRiskCount: 0,
         interventionsCount: scopedInterventions.length,
       };
     }
-    const avgAttendance = Math.round(
-      scopedStudents.reduce((acc, s) => acc + Number(s.attendance ?? 0), 0) / total
-    );
-    const avgGrade = Math.round(
-      scopedStudents.reduce((acc, s) => acc + Number(s.avgGrade ?? 0), 0) / total
-    );
+    const avgAttendance = average(scopedStudents.map(attendanceOf));
+    const avgGrade = average(scopedStudents.map(marksOf));
     const atRiskCount = scopedStudents.filter((s) => s.riskLevel !== "Low").length;
     return {
       total,
@@ -359,10 +356,10 @@ export default function TeacherReports() {
         s.name,
         s.level || "",
         resolveSubjectLabel(s),
-        s.attendance ?? 0,
-        s.cat ?? 0,
-        s.exam ?? 0,
-        s.avgGrade ?? 0,
+        attendanceOf(s) ?? "Not recorded",
+        marksOf(s) === null ? "" : s.cat ?? 0,
+        marksOf(s) === null ? "" : s.exam ?? 0,
+        marksOf(s) ?? "Not recorded",
         s.riskLevel || "",
         displayNames,
         phones.join(" / "),
@@ -417,8 +414,8 @@ export default function TeacherReports() {
         s.name,
         `${s.level || ""} ${resolveSubjectLabel(s)}`.trim(),
         `${s.riskLevel} Risk (${s.warningReviewed ? "Reviewed" : "Pending"})`,
-        s.attendance ?? 0,
-        s.avgGrade ?? 0,
+        attendanceOf(s) ?? "Not recorded",
+        marksOf(s) ?? "Not recorded",
         s.aiDescription || "",
         s.warningReviewedBy || user?.name || "",
       ]
@@ -435,8 +432,8 @@ export default function TeacherReports() {
         inv.studentName || stu?.name || "",
         stu ? resolveSubjectLabel(stu) : "",
         inv.status || "",
-        stu?.attendance ?? "",
-        stu?.avgGrade ?? "",
+        attendanceOf(stu) ?? "",
+        marksOf(stu) ?? "",
         inv.note || "",
         inv.teacherName || "",
       ]
@@ -482,8 +479,8 @@ export default function TeacherReports() {
             <td style="padding:8px;border-bottom:1px solid #e2e8f0;font-family:monospace;">${escapeHtml(s.regNo || s.id)}</td>
             <td style="padding:8px;border-bottom:1px solid #e2e8f0;font-weight:600;">${escapeHtml(s.name)}</td>
             <td style="padding:8px;border-bottom:1px solid #e2e8f0;">${escapeHtml(s.level || "")} ${escapeHtml(resolveSubjectLabel(s))}</td>
-            <td style="padding:8px;border-bottom:1px solid #e2e8f0;text-align:center;">${escapeHtml(s.attendance ?? 0)}%</td>
-            <td style="padding:8px;border-bottom:1px solid #e2e8f0;text-align:center;">${escapeHtml(s.avgGrade ?? 0)}% (${escapeHtml(s.cat ?? 0)}+${escapeHtml(s.exam ?? 0)})</td>
+            <td style="padding:8px;border-bottom:1px solid #e2e8f0;text-align:center;">${percent(attendanceOf(s))}</td>
+            <td style="padding:8px;border-bottom:1px solid #e2e8f0;text-align:center;">${percent(marksOf(s))}${marksOf(s) === null ? "" : ` (${escapeHtml(s.cat ?? 0)}+${escapeHtml(s.exam ?? 0)})`}</td>
             <td style="padding:8px;border-bottom:1px solid #e2e8f0;text-align:center;">${escapeHtml(s.riskLevel || "")}</td>
             <td style="padding:8px;border-bottom:1px solid #e2e8f0;">${escapeHtml(phones.join(" / ") || "—")}</td>
           </tr>`;
@@ -504,7 +501,7 @@ export default function TeacherReports() {
             <strong>Generated:</strong> ${escapeHtml(new Date().toLocaleString())}
           </p>
           <p style="margin:0 0 14px 0;font-size:11px;color:#64748b;">
-            Students: ${metrics.total} &bull; Avg Attendance: ${metrics.avgAttendance}% &bull; Avg Marks: ${metrics.avgGrade}% &bull; At-Risk Warnings: ${metrics.atRiskCount}
+            Students: ${metrics.total} &bull; Avg Attendance: ${percent(metrics.avgAttendance)} &bull; Avg Marks: ${percent(metrics.avgGrade)} &bull; At-Risk Warnings: ${metrics.atRiskCount}
             ${thresholdsText ? ` &bull; ${escapeHtml(thresholdsText)}` : ""}
           </p>
           <table style="width:100%;border-collapse:collapse;font-size:11px;">
@@ -607,7 +604,7 @@ export default function TeacherReports() {
                 <Clock className="h-4 w-4 text-emerald-600" />
               </div>
               <div className="mt-1.5 text-2xl font-extrabold text-foreground">
-                {metrics.avgAttendance}%
+                {percent(metrics.avgAttendance)}
               </div>
               <div className="text-[11px] text-muted-foreground mt-0.5">
                 {thresholds ? `Target: ${thresholds.attendanceLimit}%` : "Live class mean"}
@@ -622,7 +619,7 @@ export default function TeacherReports() {
                 <TrendingUp className="h-4 w-4 text-blue-600" />
               </div>
               <div className="mt-1.5 text-2xl font-extrabold text-foreground">
-                {metrics.avgGrade}%
+                {percent(metrics.avgGrade)}
               </div>
               <div className="text-[11px] text-muted-foreground mt-0.5">
                 {thresholds ? `Pass limit: ${thresholds.gpaWarningLimit}%` : "CAT + Exam mean"}
@@ -835,12 +832,12 @@ export default function TeacherReports() {
                             {s.level ? ` (${s.level})` : ""}
                           </td>
                           <td className="px-4 py-3 text-center font-bold text-foreground">
-                            {s.attendance ?? 0}%
+                            {percent(attendanceOf(s))}
                           </td>
                           <td className="px-4 py-3 text-center">
-                            <span className="font-bold text-foreground">{s.avgGrade ?? 0}%</span>
+                            <span className="font-bold text-foreground">{percent(marksOf(s))}</span>
                             <div className="text-[10px] text-muted-foreground">
-                              {s.cat ?? 0} + {s.exam ?? 0}
+                              {catAndExam(s)}
                             </div>
                           </td>
                           <td className="px-4 py-3 text-center">

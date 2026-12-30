@@ -26,12 +26,13 @@ import {
   Tooltip,
 } from "recharts";
 import { toast } from "sonner";
-import { Link } from "react-router-dom";
+import AllowedLink from "@/components/shared/AllowedLink";
 import { useAuthStore } from "@/stores/authStore";
 import { useStudentStore } from "@/stores/studentStore";
 import { useModuleStore } from "@/stores/moduleStore";
 import { analyticsAPI, studentAPI } from "@/lib/api";
 import { socket } from "@/lib/socket";
+import { percent } from "@/lib/results";
 
 const LINE_COLORS = ["#0B5AD6", "#059669", "#F59E0B"];
 const CLIENT_CACHE_TTL_MS = 60 * 1000;
@@ -201,8 +202,8 @@ export default function Dashboard() {
   const summary = dashboard?.summary || {
     myClassesCount: 0,
     totalStudentsCount: 0,
-    todayAttendance: 0,
-    avgAttendance: 0,
+    todayAttendance: null,
+    avgAttendance: null,
     recordedTodaySessions: 0,
     totalRecordedSessions: 0,
     atRiskCount: 0,
@@ -283,12 +284,12 @@ export default function Dashboard() {
             </div>
           </div>
           <div className="mt-3 flex justify-end">
-            <Link
+            <AllowedLink
               to="/teacher/my-classes"
               className="inline-flex items-center gap-1 text-xs font-bold text-primary hover:underline"
             >
               View Classes <ArrowRight className="h-3.5 w-3.5" />
-            </Link>
+            </AllowedLink>
           </div>
         </div>
 
@@ -305,12 +306,12 @@ export default function Dashboard() {
             </div>
           </div>
           <div className="mt-3 flex justify-end">
-            <Link
+            <AllowedLink
               to="/teacher/student-performance"
               className="inline-flex items-center gap-1 text-xs font-bold text-primary hover:underline"
             >
               View Students <ArrowRight className="h-3.5 w-3.5" />
-            </Link>
+            </AllowedLink>
           </div>
         </div>
 
@@ -325,7 +326,7 @@ export default function Dashboard() {
               </div>
               <div className="flex items-baseline gap-2">
                 <span className="text-3xl font-extrabold text-foreground leading-tight">
-                  {summary.todayAttendance}%
+                  {percent(summary.todayAttendance)}
                 </span>
                 <span className="text-[11px] font-semibold text-muted-foreground">
                   ({summary.totalRecordedSessions} {summary.totalRecordedSessions === 1 ? "session" : "sessions"})
@@ -334,12 +335,12 @@ export default function Dashboard() {
             </div>
           </div>
           <div className="mt-3 flex justify-end">
-            <Link
+            <AllowedLink
               to="/teacher/attendance"
               className="inline-flex items-center gap-1 text-xs font-bold text-primary hover:underline"
             >
               Mark Roll Call <ArrowRight className="h-3.5 w-3.5" />
-            </Link>
+            </AllowedLink>
           </div>
         </div>
 
@@ -356,12 +357,12 @@ export default function Dashboard() {
             </div>
           </div>
           <div className="mt-3 flex justify-end">
-            <Link
+            <AllowedLink
               to="/teacher/early-warnings"
               className="inline-flex items-center gap-1 text-xs font-bold text-primary hover:underline"
             >
               View Alerts <ArrowRight className="h-3.5 w-3.5" />
-            </Link>
+            </AllowedLink>
           </div>
         </div>
       </div>
@@ -393,12 +394,12 @@ export default function Dashboard() {
                 <p className="text-[11px] text-muted-foreground max-w-xs mx-auto">
                   Record daily attendance in your classes to see live class-by-class trends here.
                 </p>
-                <Link
+                <AllowedLink
                   to="/teacher/attendance"
                   className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-primary px-3.5 text-xs font-bold text-primary-foreground hover:bg-primary/90"
                 >
                   Record Attendance Now <ArrowRight className="h-3.5 w-3.5" />
-                </Link>
+                </AllowedLink>
               </div>
             ) : (
               <>
@@ -446,12 +447,12 @@ export default function Dashboard() {
             <div className="flex items-center gap-2 font-bold text-sm">
               <AlertTriangle className="h-4.5 w-4.5" /> Early-Warning Alerts
             </div>
-            <Link
+            <AllowedLink
               to="/teacher/early-warnings"
               className="inline-flex items-center gap-1 rounded-md bg-white/15 hover:bg-white/25 px-2.5 py-1 text-xs font-semibold transition-colors"
             >
               View All <ArrowRight className="h-3.5 w-3.5" />
-            </Link>
+            </AllowedLink>
           </div>
 
           <div className="overflow-x-auto flex-1">
@@ -477,9 +478,9 @@ export default function Dashboard() {
                     <tr key={st.id} className="hover:bg-accent/20 transition-colors">
                       <td className="px-4 py-3 font-semibold text-muted-foreground">{idx + 1}</td>
                       <td className="px-4 py-3 font-bold">
-                        <Link to={`/teacher/student-performance/${st.id}`} className="text-foreground hover:text-primary hover:underline">
+                        <AllowedLink to={`/teacher/student-performance/${st.id}`} className="text-foreground hover:text-primary hover:underline">
                           {st.name}
-                        </Link>
+                        </AllowedLink>
                       </td>
                       <td className="px-4 py-3">
                         <span
@@ -548,12 +549,12 @@ export default function Dashboard() {
                     <tr key={s.id} className="hover:bg-accent/20">
                       <td className="px-3.5 py-2.5 text-muted-foreground font-semibold">{idx + 1}</td>
                       <td className="px-3.5 py-2.5 font-bold">
-                        <Link to={`/teacher/student-performance/${s.id}`} className="text-foreground hover:text-primary hover:underline">
+                        <AllowedLink to={`/teacher/student-performance/${s.id}`} className="text-foreground hover:text-primary hover:underline">
                           {s.name}
-                        </Link>
+                        </AllowedLink>
                       </td>
                       <td className="px-3.5 py-2.5 text-muted-foreground">{formatShortClass(s.level)}</td>
-                      <td className="px-3.5 py-2.5 font-bold text-foreground">{s.avgGrade}%</td>
+                      <td className="px-3.5 py-2.5 font-bold text-foreground">{percent(s.avgGrade)}</td>
                       <td className="px-3.5 py-2.5 text-right">
                         <span
                           className={`inline-flex rounded-full px-2.5 py-0.5 text-[10px] font-bold ${
@@ -573,12 +574,12 @@ export default function Dashboard() {
           </div>
 
           <div className="border-t border-border px-4 py-2.5 flex justify-end">
-            <Link
+            <AllowedLink
               to="/teacher/student-performance"
               className="inline-flex items-center gap-1 text-xs font-bold text-primary hover:underline"
             >
               View Details <ArrowRight className="h-3.5 w-3.5" />
-            </Link>
+            </AllowedLink>
           </div>
         </div>
 
@@ -587,12 +588,12 @@ export default function Dashboard() {
             <div className="flex items-center gap-2 font-bold text-sm">
               <Megaphone className="h-4.5 w-4.5" /> Recent Announcements
             </div>
-            <Link
+            <AllowedLink
               to="/teacher/announcements"
               className="inline-flex items-center gap-1 rounded-md bg-white/15 hover:bg-white/25 px-2.5 py-1 text-xs font-semibold transition-colors"
             >
               View All <ArrowRight className="h-3.5 w-3.5" />
-            </Link>
+            </AllowedLink>
           </div>
 
           <div className="divide-y divide-border p-4 flex-1">
@@ -633,14 +634,14 @@ export default function Dashboard() {
             ].map((act) => {
               const Icon = act.icon;
               return (
-                <Link
+                <AllowedLink
                   key={act.to}
                   to={act.to}
                   className="rounded-xl border border-border bg-background/70 hover:bg-primary/5 hover:border-primary/40 p-3.5 text-center flex flex-col items-center justify-center gap-2 transition-all h-full"
                 >
                   <Icon className="h-6 w-6 text-primary" />
                   <span className="text-xs font-bold text-foreground leading-tight">{act.label}</span>
-                </Link>
+                </AllowedLink>
               );
             })}
           </div>

@@ -1,9 +1,10 @@
+import { toast } from "sonner";
 import { useAuthStore } from "@/stores/authStore";
 
 const BASE_URL = import.meta.env.VITE_API_URL || "/api";
 
 /**
- * Standardized fetch client with automated JWT headers and same-origin proxy fallback
+ * Calls the school server with the signed-in person's token. A save is never repeated on its own.
  */
 async function request(endpoint, options = {}) {
   const token = useAuthStore.getState().token;
@@ -13,7 +14,7 @@ async function request(endpoint, options = {}) {
     ...options.headers,
   };
 
-  if (token && !token.startsWith("mock-")) {
+  if (token) {
     headers["Authorization"] = `Bearer ${token}`;
   }
 
@@ -25,21 +26,8 @@ async function request(endpoint, options = {}) {
   let response;
   try {
     response = await fetch(`${BASE_URL}${endpoint}`, config);
-    if (BASE_URL === "/api" && response.status >= 502) {
-      response = await fetch(`http://localhost:5000/api${endpoint}`, config);
-    }
-  } catch (networkErr) {
-    const fallbackUrl =
-      BASE_URL === "/api" ? `http://localhost:5000/api${endpoint}` : `/api${endpoint}`;
-    try {
-      response = await fetch(fallbackUrl, config);
-    } catch {
-      throw new Error(
-        networkErr?.message === "Failed to fetch" || !networkErr?.message
-          ? "Cannot reach backend API server on port 5000. Please ensure `cd backend && npm run dev` is running."
-          : networkErr.message
-      );
-    }
+  } catch {
+    throw new Error("Cannot reach the school server. Check your internet connection and try again.");
   }
 
   let data = {};
@@ -50,6 +38,10 @@ async function request(endpoint, options = {}) {
   }
 
   if (!response.ok) {
+    if (data.code === "MAINTENANCE" && token && useAuthStore.getState().token === token) {
+      useAuthStore.setState({ user: null, token: null });
+      toast.info(data.message, { duration: 10_000 });
+    }
     if (
       response.status === 401 &&
       !endpoint.startsWith("/auth/login") &&
@@ -78,6 +70,7 @@ export const authAPI = {
       method: "POST",
     });
   },
+  refresh: () => request("/auth/refresh", { method: "POST" }),
   getMe: async () => {
     return request("/auth/me");
   },
@@ -155,6 +148,10 @@ export const studentAPI = {
       body: JSON.stringify(payload),
     });
   },
+};
+
+export const notificationAPI = {
+  getAll: (status = "all") => request(`/notifications?status=${encodeURIComponent(status)}`),
 };
 
 export const analyticsAPI = {

@@ -2,6 +2,9 @@ import { create } from "zustand";
 import { persist } from "zustand/middleware";
 import { authAPI } from "@/lib/api";
 
+// Shared by all tabs, so working in one tab keeps the others signed in.
+export const ACTIVITY_KEY = "gsn-last-activity";
+
 export const useAuthStore = create(
   persist(
     (set, get) => ({
@@ -16,6 +19,7 @@ export const useAuthStore = create(
               ...data.user,
               role: data.user.role ? data.user.role.toLowerCase() : ""
             } : null;
+            localStorage.setItem(ACTIVITY_KEY, String(Date.now()));
             set({ user, token: data.token });
             return { ok: true, user };
           }
@@ -26,7 +30,7 @@ export const useAuthStore = create(
       },
       logout: () => {
         const currentToken = get().token;
-        if (currentToken && !currentToken.startsWith("mock-")) {
+        if (currentToken) {
           authAPI.logout().catch(() => { });
         }
         try {

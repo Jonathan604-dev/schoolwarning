@@ -85,8 +85,7 @@ export const sendAbsenceEmail = async (toEmail, studentName, moduleName, date) =
         message: plainTextMessage,
         message_html: htmlLayout,
         content: plainTextMessage,
-        html_content: htmlLayout,
-        reply_to: "kodlama.ac@gmail.com"
+        html_content: htmlLayout
       },
     };
 
@@ -140,6 +139,7 @@ export const sendParentIssueEmail = async ({
   issueDetails = "",
   attendance,
   avgGrade,
+  replyTo = "",
 }) => {
   const uniqueEmails = Array.from(
     new Set(
@@ -211,6 +211,7 @@ export const sendParentIssueEmail = async ({
             to_email: toEmail,
             student_name: studentName,
             from_name: "G.S NYAGATARE Early Warning System",
+            reply_to: replyTo,
             message: plainTextMessage,
             message_html: htmlLayout,
             content: plainTextMessage,

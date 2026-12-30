@@ -5,10 +5,10 @@ import { useAuthStore } from "@/stores/authStore";
 import { ROLES } from "@/constants/roles";
 import ProtectedRoute from "@/components/shared/ProtectedRoute";
 import "@/lib/socket";
+import { useSession } from "@/lib/session";
 
 import Login from "@/pages/auth/Login";
 import ChangePassword from "@/pages/auth/ChangePassword";
-import Placeholder from "@/pages/Placeholder";
 import LandingPage from "@/pages/LandingPage";
 import StudentEnrollment from "@/pages/shared/StudentEnrollment";
 
@@ -37,6 +37,8 @@ import AdminParents from "@/pages/admin/Parents";
 import AdminModules from "@/pages/admin/Modules";
 import AdminAttendance from "@/pages/admin/Attendance";
 import AdminAnalysis from "@/pages/admin/Analysis";
+import AdminFollowUps from "@/pages/admin/FollowUps";
+import AdminSentMessages from "@/pages/admin/SentMessages";
 import AdminAnnouncements from "@/pages/admin/Announcements";
 import AdminContactMessages from "@/pages/admin/ContactMessages";
 import AdminMoveClassesUp from "@/pages/admin/MoveClassesUp";
@@ -74,6 +76,7 @@ function LegacyTeacherRedirect({ to }) {
 
 export default function App() {
   const darkMode = useAuthStore((s) => s.darkMode);
+  useSession();
 
   useEffect(() => {
     if (typeof document !== "undefined") {
@@ -124,7 +127,7 @@ export default function App() {
           <Route path="logs" element={<Navigate to="/superadmin/system-logs" replace />} />
           <Route path="reports" element={<SuperReports />} />
           <Route path="school-settings" element={<SuperSettings />} />
-          <Route path="sms-email-settings" element={<SuperSettings />} />
+          <Route path="sms-email-settings" element={<Navigate to="/superadmin/school-settings" replace />} />
           <Route path="settings" element={<Navigate to="/superadmin/school-settings" replace />} />
           <Route path="help-support" element={<SuperHelpSupport />} />
           <Route path="profile" element={<Profile />} />
@@ -149,14 +152,14 @@ export default function App() {
           <Route path="teachers/:id" element={<AdminTeacherDetail />} />
           <Route path="classes" element={<AdminModules />} />
           <Route path="move-up" element={<AdminMoveClassesUp />} />
-          <Route path="subjects" element={<AdminModules />} />
+          <Route path="subjects" element={<Navigate to="/admin/classes" replace />} />
           <Route path="modules" element={<Navigate to="/admin/classes" replace />} />
           <Route path="attendance" element={<AdminAttendance />} />
           <Route path="academic-performance" element={<AdminAcademicPerformance />} />
           <Route path="early-warnings" element={<AdminAnalysis />} />
-          <Route path="interventions" element={<AdminAnalysis />} />
+          <Route path="interventions" element={<AdminFollowUps />} />
           <Route path="analysis" element={<Navigate to="/admin/early-warnings" replace />} />
-          <Route path="sms-notifications" element={<AdminParents />} />
+          <Route path="sms-notifications" element={<AdminSentMessages />} />
           <Route path="announcements" element={<AdminAnnouncements />} />
           <Route path="contact" element={<AdminContactMessages />} />
           <Route path="reports-analytics" element={<AdminReports />} />

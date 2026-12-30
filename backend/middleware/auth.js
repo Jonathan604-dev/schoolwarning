@@ -8,8 +8,15 @@ export const setUserLookup = (lookup) => {
   findUserById = lookup;
 };
 
+let findRefusal = null;
+
+/** Register a check of every signed-in request: returns { status, message, code } to refuse it, or null. */
+export const setRequestGate = (gate) => {
+  findRefusal = gate;
+};
+
 // Parents may only use their own portal and basic session endpoints.
-const PARENT_ALLOWED = /^\/api\/(parent-portal(\/|$)|auth\/(me|logout|change-password)$)/;
+const PARENT_ALLOWED = /^\/api\/(parent-portal(\/|$)|auth\/(me|logout|refresh|change-password)$)/;
 
 /**
  * Protect routes - verifies the JWT, then re-checks the live account so that
@@ -50,6 +57,9 @@ export const protect = async (req, res, next) => {
   } catch (error) {
     return next(error);
   }
+
+  const refusal = findRefusal?.(req);
+  if (refusal) return res.status(refusal.status).json({ success: false, message: refusal.message, code: refusal.code });
 
   if (req.user.role === "PARENT" && !PARENT_ALLOWED.test(req.originalUrl.split("?")[0])) {
     return res.status(403).json({ success: false, message: "Parents can only access the parent portal." });

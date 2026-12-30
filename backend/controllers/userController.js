@@ -1,6 +1,6 @@
 import bcrypt from "bcryptjs";
 import { query } from "../config/db.js";
-import { DEFAULT_ROLES_MATRIX } from "../routes/settingsRoutes.js";
+import { DEFAULT_ROLES_MATRIX } from "../utils/permissions.js";
 
 const defaultPermsForRole = (role) => {
   const entry = DEFAULT_ROLES_MATRIX.find((r) => r.role === String(role || "").toUpperCase());

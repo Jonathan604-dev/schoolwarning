@@ -22,7 +22,8 @@ import {
   Layers,
   ArrowRight,
 } from "lucide-react";
-import { Link, useSearchParams } from "react-router-dom";
+import { useSearchParams } from "react-router-dom";
+import AllowedLink from "@/components/shared/AllowedLink";
 import { toast } from "sonner";
 import SupportList from "@/components/shared/SupportList";
 import { useStudentStore } from "@/stores/studentStore";
@@ -30,6 +31,7 @@ import { useModuleStore } from "@/stores/moduleStore";
 import { useAuthStore } from "@/stores/authStore";
 import { studentAPI, settingsAPI } from "@/lib/api";
 import { socket } from "@/lib/socket";
+import { attendanceOf, marksOf, percent } from "@/lib/results";
 
 const CACHE_TTL_MS = 60 * 1000;
 
@@ -518,8 +520,8 @@ export default function Analysis() {
         s.regNo || s.id,
         s.name,
         s.courseCode ? `${s.courseCode} (${s.level || ""})` : s.level || "",
-        s.attendance ?? 0,
-        s.avgGrade ?? 0,
+        attendanceOf(s) ?? "Not recorded",
+        marksOf(s) ?? "Not recorded",
         s.riskLevel || "",
         s.warningReviewed ? "Reviewed" : "Pending Review",
         s.warningReviewedAt || "",
@@ -745,24 +747,24 @@ export default function Analysis() {
                     </span>
                   </div>
                   <div className="flex flex-wrap items-center gap-2 text-[11px]">
-                    <Link
+                    <AllowedLink
                       to={`/teacher/attendance?moduleId=${activeClassSummary.module.id}`}
                       className="inline-flex items-center gap-1 rounded-md border border-border bg-card px-2.5 py-1 font-semibold text-foreground hover:bg-muted"
                     >
                       Attendance <ArrowRight className="h-3 w-3" />
-                    </Link>
-                    <Link
+                    </AllowedLink>
+                    <AllowedLink
                       to={`/teacher/enter-marks?moduleId=${activeClassSummary.module.id}`}
                       className="inline-flex items-center gap-1 rounded-md border border-border bg-card px-2.5 py-1 font-semibold text-foreground hover:bg-muted"
                     >
                       Enter Marks <ArrowRight className="h-3 w-3" />
-                    </Link>
-                    <Link
+                    </AllowedLink>
+                    <AllowedLink
                       to={`/teacher/my-classes/${activeClassSummary.module.id}`}
                       className="inline-flex items-center gap-1 rounded-md border border-border bg-card px-2.5 py-1 font-semibold text-primary hover:bg-muted"
                     >
                       Class Roster <ArrowRight className="h-3 w-3" />
-                    </Link>
+                    </AllowedLink>
                   </div>
                 </div>
               )}
@@ -968,12 +970,12 @@ export default function Analysis() {
                       return (
                         <tr key={s.id} className="hover:bg-accent/20 transition-colors">
                           <td className="px-4 py-3">
-                            <Link
+                            <AllowedLink
                               to={`/teacher/student-performance/${s.id}`}
                               className="font-semibold text-foreground hover:text-primary hover:underline"
                             >
                               {s.name}
-                            </Link>
+                            </AllowedLink>
                             <div className="text-[11px] text-muted-foreground flex flex-wrap items-center gap-x-1.5 gap-y-0.5 mt-0.5">
                               {s.regNo && <span className="font-mono font-semibold">{s.regNo}</span>}
                               {s.regNo && <span>&bull;</span>}
@@ -998,7 +1000,7 @@ export default function Analysis() {
                           </td>
                           <td className="px-4 py-3">
                             <div className="font-bold text-foreground">
-                              Att: {s.attendance ?? 0}% &bull; Marks: {s.avgGrade ?? 0}%
+                              Attendance: {percent(attendanceOf(s))} &bull; Marks: {percent(marksOf(s))}
                             </div>
                             <div className="flex items-center gap-1.5 mt-0.5">
                               <span
@@ -1035,13 +1037,13 @@ export default function Analysis() {
                           </td>
                           <td className="px-4 py-3 text-right">
                             <div className="flex flex-wrap items-center justify-end gap-1.5">
-                              <Link
+                              <AllowedLink
                                 to={`/teacher/student-performance/${s.id}`}
                                 className="p-1.5 rounded border border-border text-muted-foreground hover:text-primary"
                                 title="View Student Profile"
                               >
                                 <Eye className="h-3.5 w-3.5" />
-                              </Link>
+                              </AllowedLink>
                               {!s.warningReviewed && (
                                 <button
                                   type="button"
@@ -1121,12 +1123,12 @@ export default function Analysis() {
                     className="flex flex-wrap items-center justify-between gap-2 py-2.5"
                   >
                     <div>
-                      <Link
+                      <AllowedLink
                         to={`/teacher/student-performance/${inv.studentId}`}
                         className="font-bold text-foreground hover:text-primary hover:underline"
                       >
                         {inv.studentName}
-                      </Link>{" "}
+                      </AllowedLink>{" "}
                       &mdash; <span className="font-semibold text-primary">{inv.type}</span>
                       <p className="text-[11px] text-muted-foreground mt-0.5">{inv.note}</p>
                     </div>

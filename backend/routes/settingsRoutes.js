@@ -3,81 +3,58 @@ import { query } from "../config/db.js";
 import { protect, authorize } from "../middleware/auth.js";
 import { normalizePhone, sendSms } from "../services/smsService.js";
 import { sendParentIssueEmail } from "../services/emailService.js";
+import { DEFAULT_ROLES_MATRIX } from "../utils/permissions.js";
 
 const router = express.Router();
 
 export const DEFAULT_SYSTEM_SETTINGS = {
-  schoolName: "G.S NYAGATARE",
-  district: "Nyagatare District",
-  systemStatus: "operational",
   maintenanceMode: false,
-  allowSelfService: true,
   attendanceLimit: 80,
   gpaWarningLimit: 60,
   repeatedAbsenceDays: 3,
   autoWarningSms: true,
-  incidentWeight: 15,
-  aiSyncFrequency: "daily",
   smsEnabled: true,
-  smsProvider: "Africa's Talking / MTN Rwanda Gateway",
-  smsSenderId: "GS-NYAGATARE",
-  defaultSmsLanguage: "EN_RW",
+  defaultSmsLanguage: "RW",
   quietHoursEnabled: true,
   quietHoursStart: "21:00",
   quietHoursEnd: "06:30",
   emailEnabled: true,
-  emailProvider: "EmailJS / SMTP Relay",
-  emailFromAddress: "alerts@gsnyagatare.rw",
+  emailReplyTo: "",
   minPasswordLength: 8,
   requireFirstLoginReset: true,
   sessionTimeoutMinutes: 60,
   maskParentPhones: false,
-  lockDeactivatedAccounts: true,
 };
 
-export const DEFAULT_ROLES_MATRIX = [
-  {
-    role: "SUPER_ADMIN",
-    label: "System Administrator",
-    scope: "Platform governance, user accounts, SMS/Email gateways, security & audit logs",
-    permissions: [
-      "MANAGE_USERS",
-      "ASSIGN_ROLES",
-      "ACTIVATE_DEACTIVATE_ACCOUNTS",
-      "RESET_PASSWORDS",
-      "MANAGE_SYSTEM_SETTINGS",
-      "CONFIGURE_SMS_EMAIL",
-      "VIEW_AUDIT_LOGS",
-      "MANAGE_SECURITY_ACCESS",
-      "MONITOR_SYSTEM_HEALTH",
-    ],
-  },
-  {
-    role: "CAMPUS_ADMIN",
-    label: "School Administrator (Head Teacher)",
-    scope: "Student registry, parent linkage, early-warning escalation, follow-ups & school reports",
-    permissions: [
-      "REGISTER_STUDENTS",
-      "LINK_PARENTS",
-      "VIEW_EARLY_WARNINGS",
-      "RECORD_INTERVENTIONS",
-      "TRIGGER_PARENT_SMS",
-      "VIEW_SCHOOL_REPORTS",
-    ],
-  },
-  {
-    role: "TEACHER",
-    label: "Teacher",
-    scope: "Daily attendance marking, assessment marks entry, classroom warnings & parent notes",
-    permissions: [
-      "RECORD_DAILY_ATTENDANCE",
-      "ENTER_ACADEMIC_MARKS",
-      "VIEW_CLASS_WARNINGS",
-      "RECORD_INTERVENTIONS",
-      "TRIGGER_PARENT_SMS",
-    ],
-  },
-];
+const between = (min, max) => (v) => (Number.isFinite(Number(v)) && v !== "" && v !== null ? Math.min(max, Math.max(min, Math.round(Number(v)))) : undefined);
+const yesNo = (v) => (typeof v === "boolean" ? v : undefined);
+const clock = (v) => (/^([01]\d|2[0-3]):[0-5]\d$/.test(String(v)) ? String(v) : undefined);
+const SETTING_RULES = {
+  maintenanceMode: yesNo,
+  attendanceLimit: between(1, 100),
+  gpaWarningLimit: between(1, 100),
+  repeatedAbsenceDays: between(1, 60),
+  autoWarningSms: yesNo,
+  smsEnabled: yesNo,
+  defaultSmsLanguage: (v) => (["RW", "EN", "EN_RW"].includes(v) ? v : undefined),
+  quietHoursEnabled: yesNo,
+  quietHoursStart: clock,
+  quietHoursEnd: clock,
+  emailEnabled: yesNo,
+  emailReplyTo: (v) => (v === "" || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(v)) ? String(v) : undefined),
+  minPasswordLength: between(6, 20),
+  requireFirstLoginReset: yesNo,
+  sessionTimeoutMinutes: between(15, 480),
+  maskParentPhones: yesNo,
+};
+
+/** Known settings with usable values only; anything else is dropped. */
+export const cleanSettings = (input = {}) =>
+  Object.fromEntries(
+    Object.entries(SETTING_RULES)
+      .map(([key, rule]) => [key, input[key] === undefined ? undefined : rule(input[key])])
+      .filter(([, value]) => value !== undefined)
+  );
 
 router.use(protect);
 

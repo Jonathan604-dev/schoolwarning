@@ -207,9 +207,9 @@ export default function LandingPage() {
   const [schoolContact, setSchoolContact] = useState({
     address:
       "G.S NYAGATARE, Nyagatare II Village, Nyagatare Cell, Nyagatare Sector, Nyagatare District, Eastern Province, Rwanda",
-    phone: "+250 788 100 100",
-    email: "info@gsnyagatare.rw",
-    website: "https://gsnyagatare.rw",
+    phone: "",
+    email: "",
+    website: "",
     officeHours: "School Office Hours: Mon – Fri • 07:30 – 17:00 CAT",
   });
   const [liveStats, setLiveStats] = useState(() => {
@@ -860,26 +860,32 @@ export default function LandingPage() {
                         </span>
                       </div>
 
-                      <div className="flex items-center gap-3">
-                        <Phone className="h-4 w-4 shrink-0 opacity-95" />
-                        <a href={`tel:${schoolContact.phone.replace(/\s+/g, "")}`} className="hover:underline">
-                          {schoolContact.phone}
-                        </a>
-                      </div>
+                      {schoolContact.phone && (
+                        <div className="flex items-center gap-3">
+                          <Phone className="h-4 w-4 shrink-0 opacity-95" />
+                          <a href={`tel:${schoolContact.phone.replace(/\s+/g, "")}`} className="hover:underline">
+                            {schoolContact.phone}
+                          </a>
+                        </div>
+                      )}
 
-                      <div className="flex items-center gap-3">
-                        <Mail className="h-4 w-4 shrink-0 opacity-95" />
-                        <a href={`mailto:${schoolContact.email}`} className="hover:underline">
-                          {schoolContact.email}
-                        </a>
-                      </div>
+                      {schoolContact.email && (
+                        <div className="flex items-center gap-3">
+                          <Mail className="h-4 w-4 shrink-0 opacity-95" />
+                          <a href={`mailto:${schoolContact.email}`} className="hover:underline">
+                            {schoolContact.email}
+                          </a>
+                        </div>
+                      )}
 
-                      <div className="flex items-center gap-3">
-                        <Globe className="h-4 w-4 shrink-0 opacity-95" />
-                        <a href={schoolContact.website} target="_blank" rel="noreferrer" className="hover:underline">
-                          {schoolContact.website}
-                        </a>
-                      </div>
+                      {schoolContact.website && (
+                        <div className="flex items-center gap-3">
+                          <Globe className="h-4 w-4 shrink-0 opacity-95" />
+                          <a href={schoolContact.website} target="_blank" rel="noreferrer" className="hover:underline">
+                            {schoolContact.website}
+                          </a>
+                        </div>
+                      )}
                     </div>
                   </div>
 
@@ -921,15 +927,17 @@ export default function LandingPage() {
 
               {/* Official Digital Channels */}
               <div className="flex flex-wrap items-center gap-2.5 pt-1">
-                <a
-                  href={schoolContact.website}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="inline-flex items-center gap-1.5 rounded-full bg-white/10 hover:bg-secondary hover:text-secondary-foreground px-3.5 py-1.5 text-xs font-semibold transition-colors"
-                >
-                  <Globe className="h-3.5 w-3.5" />
-                  Official Website
-                </a>
+                {schoolContact.website && (
+                  <a
+                    href={schoolContact.website}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1.5 rounded-full bg-white/10 hover:bg-secondary hover:text-secondary-foreground px-3.5 py-1.5 text-xs font-semibold transition-colors"
+                  >
+                    <Globe className="h-3.5 w-3.5" />
+                    Official Website
+                  </a>
+                )}
                 <a
                   href="https://maps.google.com/?q=GS+Nyagatare,+Nyagatare,+Rwanda"
                   target="_blank"

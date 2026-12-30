@@ -22,6 +22,7 @@ export const createStateTables = (pool) => pool.query(CREATE_TABLES);
 
 /** Local development: one JSON file. */
 export const createFileStore = (file) => ({
+  kind: "file",
   read: () => (fs.existsSync(file) ? fs.readFileSync(file, "utf8") : null),
   write(text) {
     // Write then rename, so a crash cannot leave a half-written file.
@@ -103,6 +104,7 @@ export const createPostgresStore = async (pool, { now = Date.now } = {}) => {
   await load();
 
   return {
+    kind: "postgres",
     read: () => current,
     write(text) {
       current = text;

@@ -1,5 +1,7 @@
 import { useState, useEffect } from "react";
-import { NavLink, Outlet, useNavigate, useLocation } from "react-router-dom";
+import { NavLink, useNavigate, useLocation } from "react-router-dom";
+import AllowedOutlet from "@/components/shared/AllowedOutlet";
+import { mayOpen } from "@/lib/permissions";
 import {
   LayoutDashboard,
   Users,
@@ -94,7 +96,7 @@ export default function TeacherLayout() {
     { to: "/teacher/reports", label: "Reports", icon: BarChart3 },
     { to: "/teacher/announcements", label: "Announcements", icon: Megaphone },
     { to: "/teacher/profile", label: "Profile", icon: User },
-  ];
+  ].filter((item) => mayOpen(user, item.to));
 
   return (
     <div className="flex min-h-screen w-full bg-background text-foreground overflow-x-hidden">
@@ -341,7 +343,7 @@ export default function TeacherLayout() {
 
         {/* Main Workspace */}
         <main className="flex-1 p-4 md:p-6 bg-muted/25 dark:bg-background">
-          <Outlet />
+          <AllowedOutlet />
         </main>
       </div>
     </div>

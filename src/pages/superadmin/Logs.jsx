@@ -35,6 +35,7 @@ export default function Logs() {
   }, [loadLogs]);
 
   const handleClear = async () => {
+    if (!window.confirm("Delete the whole activity history? It cannot be brought back.")) return;
     try {
       const res = await logsAPI.clear();
       if (res?.success) {

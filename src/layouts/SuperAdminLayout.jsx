@@ -1,10 +1,12 @@
 import { useState, useEffect } from "react";
-import { NavLink, Outlet, useNavigate, useLocation } from "react-router-dom";
+import { NavLink, useNavigate, useLocation } from "react-router-dom";
+import AllowedOutlet from "@/components/shared/AllowedOutlet";
 import {
   Home,
   Users,
   Settings,
-  Mail,
+  Building2,
+  Sliders,
   FileText,
   BarChart3,
   Shield,
@@ -86,11 +88,13 @@ export default function SuperAdminLayout() {
   const navItems = [
     { to: "/superadmin/dashboard", label: "Dashboard", icon: Home },
     { to: "/superadmin/user-management", label: "User Management", icon: Users },
-    { to: "/superadmin/school-settings", label: "School Settings", icon: Settings },
-    { to: "/superadmin/sms-email-settings", label: "SMS & Email Settings", icon: Mail },
+    { to: "/superadmin/school-settings", label: "Settings", icon: Settings },
+    { to: "/superadmin/campuses", label: "Campuses", icon: Building2 },
+    { to: "/superadmin/announcements", label: "Announcements", icon: Megaphone },
+    { to: "/superadmin/analysis", label: "Early Warning Rules", icon: Sliders },
     { to: "/superadmin/system-logs", label: "System Logs", icon: FileText },
     { to: "/superadmin/reports", label: "Reports", icon: BarChart3 },
-    { to: "/superadmin/security", label: "Security", icon: Shield },
+    { to: "/superadmin/security", label: "Permissions", icon: Shield },
     { to: "/superadmin/help-support", label: "Help & Support", icon: HelpCircle },
   ];
 
@@ -343,7 +347,7 @@ export default function SuperAdminLayout() {
 
         {/* Main Workspace */}
         <main className="flex-1 p-4 md:p-6 bg-muted/25 dark:bg-background">
-          <Outlet />
+          <AllowedOutlet />
         </main>
       </div>
     </div>

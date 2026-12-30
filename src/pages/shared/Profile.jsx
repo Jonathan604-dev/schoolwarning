@@ -108,6 +108,7 @@ const mapProfileToForm = (u) => ({
 
 export default function Profile() {
   const user = useAuthStore((s) => s.user);
+  const minPassword = user?.minPasswordLength || 8;
   const updateUser = useAuthStore((s) => s.updateUser);
   const changePassword = useAuthStore((s) => s.changePassword);
   const { modules, fetchModules } = useModuleStore();
@@ -334,8 +335,8 @@ export default function Profile() {
       toast.error("Enter both your current and new password.");
       return;
     }
-    if (pwForm.newPassword.length < 6) {
-      toast.error("New password must be at least 6 characters.");
+    if (pwForm.newPassword.length < minPassword) {
+      toast.error(`New password must be at least ${minPassword} characters.`);
       return;
     }
     if (pwForm.newPassword !== pwForm.confirmPassword) {
@@ -770,7 +771,7 @@ export default function Profile() {
                   <input
                     type={showPasswords ? "text" : "password"}
                     required
-                    minLength={6}
+                    minLength={minPassword}
                     value={pwForm.newPassword}
                     onChange={(e) =>
                       setPwForm({ ...pwForm, newPassword: e.target.value })
@@ -785,7 +786,7 @@ export default function Profile() {
                   <input
                     type={showPasswords ? "text" : "password"}
                     required
-                    minLength={6}
+                    minLength={minPassword}
                     value={pwForm.confirmPassword}
                     onChange={(e) =>
                       setPwForm({ ...pwForm, confirmPassword: e.target.value })

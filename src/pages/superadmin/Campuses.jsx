@@ -309,12 +309,14 @@ export default function Campuses() {
                     <Mail className="h-3.5 w-3.5 text-muted-foreground/75" />
                     <span>{c.email}</span>
                   </div>
-                  <div className="flex items-center gap-2">
-                    <Globe className="h-3.5 w-3.5 text-muted-foreground/75" />
-                    <a href={c.website} target="_blank" rel="noreferrer" className="hover:text-primary hover:underline">
-                      Visit Portal
-                    </a>
-                  </div>
+                  {c.website && (
+                    <div className="flex items-center gap-2">
+                      <Globe className="h-3.5 w-3.5 text-muted-foreground/75" />
+                      <a href={c.website} target="_blank" rel="noreferrer" className="hover:text-primary hover:underline">
+                        Visit website
+                      </a>
+                    </div>
+                  )}
                 </div>
               </div>
 

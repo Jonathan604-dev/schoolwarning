@@ -179,7 +179,7 @@ export default function HelpSupport() {
               <div>
                 <div className="text-[11px] font-semibold text-muted-foreground">SMS Alert Gateway</div>
                 <div className="text-sm font-bold text-foreground">
-                  {stats.smsGatewayStatus || "Connected"} ({settings.smsSenderId || "GS-NYAGATARE"})
+                  {stats.smsGatewayStatus || "Unknown"}
                 </div>
               </div>
             </div>
@@ -191,7 +191,7 @@ export default function HelpSupport() {
               <div>
                 <div className="text-[11px] font-semibold text-muted-foreground">Email Relay</div>
                 <div className="text-sm font-bold text-foreground">
-                  {stats.emailGatewayStatus || "Connected"} ({settings.emailFromAddress || "alerts@gsnyagatare.rw"})
+                  {stats.emailGatewayStatus || "Unknown"}
                 </div>
               </div>
             </div>
@@ -215,7 +215,7 @@ export default function HelpSupport() {
                   <HelpCircle className="h-4.5 w-4.5 text-primary" /> School Technical Desk
                 </div>
                 <Link
-                  to="/superadmin/sms-email-settings"
+                  to="/superadmin/school-settings"
                   className="text-xs font-semibold text-primary hover:underline inline-flex items-center gap-1"
                 >
                   Configure Gateways <ExternalLink className="h-3 w-3" />
@@ -241,7 +241,7 @@ export default function HelpSupport() {
                   <Mail className="h-4 w-4 text-primary shrink-0 mt-0.5" />
                   <div>
                     <div className="font-bold text-foreground">Support Email</div>
-                    <div className="text-muted-foreground">{contactInfo.email || "info@gsnyagatare.rw"}</div>
+                    <div className="text-muted-foreground">{contactInfo.email || "Not entered yet"}</div>
                   </div>
                 </div>
                 <div className="flex items-start gap-2.5">

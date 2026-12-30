@@ -1475,6 +1475,7 @@ export default function MarksManagement() {
                             </button>
                             <button
                               type="button"
+                              aria-label={`Delete ${ass.title}`}
                               disabled={deletingId === ass.id}
                               onClick={() => handleDeleteAssessment(ass.id, ass.title)}
                               className="inline-flex items-center gap-1 rounded border border-slate-200 dark:border-slate-700 px-2 py-1 text-[11px] font-semibold text-red-600 hover:bg-red-50 cursor-pointer disabled:opacity-50"
@@ -1512,6 +1513,7 @@ export default function MarksManagement() {
               </div>
               <button
                 type="button"
+                aria-label="Close"
                 onClick={() => setIsNewModalOpen(false)}
                 className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-700 cursor-pointer"
               >

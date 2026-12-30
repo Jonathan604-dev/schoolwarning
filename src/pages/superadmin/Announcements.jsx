@@ -74,6 +74,7 @@ export default function Announcements() {
   };
 
   const handleDelete = async (id) => {
+    if (!window.confirm("Delete this announcement? It cannot be brought back.")) return;
     try {
       await announcementAPI.delete(id);
       setAnnouncements((prev) => prev.filter((a) => a.id !== id));

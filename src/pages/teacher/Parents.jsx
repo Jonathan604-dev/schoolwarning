@@ -25,6 +25,7 @@ import { useStudentStore } from "@/stores/studentStore";
 import { useModuleStore } from "@/stores/moduleStore";
 import { useAuthStore } from "@/stores/authStore";
 import { socket } from "@/lib/socket";
+import { attendanceOf, marksOf, percent } from "@/lib/results";
 
 const PARENTS_CACHE_TTL_MS = 60 * 1000;
 
@@ -314,7 +315,7 @@ export default function TeacherParents() {
   const openAlertComposer = (p) => {
     const stu = studentById.get(p.studentId);
     const metrics = stu
-      ? ` (Attendance: ${stu.attendance ?? 0}%, Marks: ${stu.avgGrade ?? 0}%)`
+      ? ` (Attendance: ${percent(attendanceOf(stu), "not recorded yet")}, Marks: ${percent(marksOf(stu), "not recorded yet")})`
       : "";
     setAlertTarget(p);
     setAlertForm({

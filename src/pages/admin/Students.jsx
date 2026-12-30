@@ -2,7 +2,8 @@ import { useState, useEffect } from "react";
 import { Plus, Search, Filter, ShieldAlert, GraduationCap, X, AlertTriangle, Eye, Loader2, TrendingUp, BookOpen, Clock, Trash2, Link, KeyRound } from "lucide-react";
 import { toast } from "sonner";
 import { useNavigate } from "react-router-dom";
-import { studentAPI, departmentAPI, parentAPI } from "@/lib/api";
+import { studentAPI, departmentAPI, moduleAPI, parentAPI } from "@/lib/api";
+import { attendanceOf, average, marksOf, percent } from "@/lib/results";
 
 export default function Students() {
   const navigate = useNavigate();
@@ -14,14 +15,13 @@ export default function Students() {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [departments, setDepartments] = useState([]);
+  const [classes, setClasses] = useState([]);
 
   const [formData, setFormData] = useState({
     name: "",
     email: "",
     department: "Mathematics & Sciences",
-    attendance: 90,
-    avgGrade: 75,
-    level: "Senior 1",
+    moduleId: "",
     regNo: "",
     parentId: "",
   });
@@ -114,6 +114,7 @@ export default function Students() {
 
   useEffect(() => {
     fetchDepartments();
+    moduleAPI.getAll().then((res) => setClasses(res.modules || [])).catch((err) => toast.error("Could not load the classes: " + err.message));
     parentAPI.getAll().then((res) => {
       if (res?.success) setParents(res.parents || []);
     }).catch(() => {});
@@ -122,12 +123,8 @@ export default function Students() {
   // Dynamic KPI Aggregations computed in real-time
   const totalCount = students.length;
   const highRiskCount = students.filter((s) => s.riskLevel === "High").length;
-  const avgAttendance = totalCount > 0 
-    ? Math.round(students.reduce((acc, s) => acc + s.attendance, 0) / totalCount) 
-    : 0;
-  const avgGrade = totalCount > 0 
-    ? Math.round(students.reduce((acc, s) => acc + s.avgGrade, 0) / totalCount) 
-    : 0;
+  const avgAttendance = average(students.map(attendanceOf));
+  const avgGrade = average(students.map(marksOf));
 
   const getGradeLetter = (score) => {
     if (score >= 90) return { letter: "A", color: "text-[color:var(--risk-low)]" };
@@ -151,34 +148,24 @@ export default function Students() {
 
     setIsSubmitting(true);
     try {
-      // Auto-generate a G.S NYAGATARE registration number if not provided
-      const regNo =
-        formData.regNo.trim() ||
-        `GSN-${new Date().getFullYear()}-${String(students.length + 1).padStart(3, "0")}`;
-      const studentId = `stu-${Date.now()}`;
-
       const data = await studentAPI.create({
-        id: studentId,
         name: formData.name,
         email: formData.email,
         department: formData.department,
-        attendance: parseFloat(formData.attendance),
-        avgGrade: parseFloat(formData.avgGrade),
-        level: formData.level,
-        regNo,
+        moduleId: formData.moduleId,
+        level: classes.find((c) => c.id === formData.moduleId)?.level,
+        regNo: formData.regNo.trim(),
         parentId: formData.parentId || null,
       });
 
       if (data.success) {
-        toast.success(`${formData.name} registered successfully (Reg No: ${data.student?.regNo || regNo}, ID: ${data.student?.id || studentId})`);
+        toast.success(`${formData.name} registered successfully (Reg No: ${data.student.regNo})`);
         setIsModalOpen(false);
         setFormData({
           name: "",
           email: "",
           department: departments[0]?.name || "Mathematics & Sciences",
-          attendance: 0,
-          avgGrade: 0,
-          level: "Senior 1",
+          moduleId: "",
           regNo: "",
           parentId: "",
         });
@@ -277,10 +264,10 @@ export default function Students() {
             </div>
           </div>
           <div className="mt-4">
-            <h3 className="text-3xl font-extrabold tracking-tight text-foreground">{avgAttendance}%</h3>
-            <div className="flex items-center gap-1.5 mt-1 text-xs text-[color:var(--risk-low)] font-medium">
-              <span>Stable campus attendance</span>
-            </div>
+            <h3 className="text-3xl font-extrabold tracking-tight text-foreground">{percent(avgAttendance)}</h3>
+            <p className="text-xs text-muted-foreground mt-1">
+              Recorded for {students.filter((s) => attendanceOf(s) !== null).length} of {totalCount} students
+            </p>
           </div>
         </div>
 
@@ -293,8 +280,8 @@ export default function Students() {
             </div>
           </div>
           <div className="mt-4">
-            <h3 className="text-3xl font-extrabold tracking-tight text-foreground">{avgGrade}%</h3>
-            <p className="text-xs text-muted-foreground mt-1">Academic grade mean</p>
+            <h3 className="text-3xl font-extrabold tracking-tight text-foreground">{percent(avgGrade)}</h3>
+            <p className="text-xs text-muted-foreground mt-1">Recorded for {students.filter((s) => marksOf(s) !== null).length} of {totalCount} students</p>
           </div>
         </div>
 
@@ -381,8 +368,8 @@ export default function Students() {
                       </div>
                     </td>
                     <td className="px-5 py-3.5 text-foreground">{s.department}</td>
-                    <td className="px-5 py-3.5 text-center text-foreground font-semibold">{s.attendance}%</td>
-                    <td className="px-5 py-3.5 text-center text-foreground font-bold">{s.avgGrade}%</td>
+                    <td className="px-5 py-3.5 text-center text-foreground font-semibold">{percent(attendanceOf(s))}</td>
+                    <td className="px-5 py-3.5 text-center text-foreground font-bold">{percent(marksOf(s))}</td>
                     <td className="px-5 py-3.5 text-center">
                       <span className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider ${
                         s.riskLevel === "High" 
@@ -502,22 +489,19 @@ export default function Students() {
                   </select>
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-muted-foreground mb-1">Academic Year / Level *</label>
+                  <label htmlFor="new-student-class" className="block text-xs font-semibold text-muted-foreground mb-1">Class *</label>
                   <select
-                    name="level"
-                    value={formData.level}
+                    id="new-student-class"
+                    name="moduleId"
+                    required
+                    value={formData.moduleId}
                     onChange={handleInputChange}
                     className="w-full rounded-md border border-border bg-background px-3 py-2 text-xs text-foreground focus:border-primary focus:outline-none"
                   >
-                    <option value="Senior 1">Senior 1 (S1)</option>
-                    <option value="Senior 2">Senior 2 (S2)</option>
-                    <option value="Senior 3">Senior 3 (S3)</option>
-                    <option value="Senior 4">Senior 4 (S4)</option>
-                    <option value="Senior 5">Senior 5 (S5)</option>
-                    <option value="Senior 6">Senior 6 (S6)</option>
-                    <option value="Primary 4">Primary 4 (P4)</option>
-                    <option value="Primary 5">Primary 5 (P5)</option>
-                    <option value="Primary 6">Primary 6 (P6)</option>
+                    <option value="">Choose a class</option>
+                    {classes.map((c) => (
+                      <option key={c.id} value={c.id}>{c.level} - {c.name}</option>
+                    ))}
                   </select>
                 </div>
               </div>
@@ -528,7 +512,7 @@ export default function Students() {
                   <input
                     type="text"
                     name="regNo"
-                    placeholder="e.g. GSN-2026-004"
+                    placeholder="Leave empty to create one"
                     value={formData.regNo}
                     onChange={handleInputChange}
                     className="w-full rounded-md border border-border bg-background px-3 py-2 text-xs text-foreground placeholder:text-muted-foreground focus:border-primary focus:outline-none"

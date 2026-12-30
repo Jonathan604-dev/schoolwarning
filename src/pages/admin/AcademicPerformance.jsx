@@ -17,6 +17,7 @@ import { useModuleStore } from "@/stores/moduleStore";
 import { useAuthStore } from "@/stores/authStore";
 import { settingsAPI } from "@/lib/api";
 import { socket } from "@/lib/socket";
+import { attendanceOf, average, isBelow, marksOf, percent } from "@/lib/results";
 
 function PerformanceSkeleton() {
   return (
@@ -159,18 +160,18 @@ export default function AdminAcademicPerformance() {
           (s.level || "").toLowerCase().includes(q);
         return matchesClass && matchesSearch;
       })
-      .sort((a, b) => Number(b.avgGrade ?? 0) - Number(a.avgGrade ?? 0));
+      .sort((a, b) => (marksOf(b) ?? -1) - (marksOf(a) ?? -1));
   }, [students, classFilter, search]);
 
   const stats = useMemo(() => {
     const total = filtered.length;
-    if (total === 0) return { total: 0, avgGrade: 0, highest: 0, belowPass: 0 };
-    const grades = filtered.map((s) => Number(s.avgGrade ?? 0));
+    if (total === 0) return { total: 0, avgGrade: null, highest: null, belowPass: 0 };
+    const grades = filtered.map(marksOf).filter((g) => g !== null);
     const passLimit = thresholds?.gpaWarningLimit ?? 60;
     return {
       total,
-      avgGrade: Math.round(grades.reduce((a, b) => a + b, 0) / total),
-      highest: Math.max(...grades),
+      avgGrade: average(grades),
+      highest: grades.length ? Math.max(...grades) : null,
       belowPass: grades.filter((g) => g < passLimit).length,
     };
   }, [filtered, thresholds]);
@@ -185,10 +186,10 @@ export default function AdminAcademicPerformance() {
         s.regNo || s.id,
         s.name,
         mod ? `${mod.code} (${mod.level})` : s.level || "",
-        s.cat ?? 0,
-        s.exam ?? 0,
-        s.avgGrade ?? 0,
-        s.attendance ?? 0,
+        marksOf(s) === null ? "" : s.cat ?? 0,
+        marksOf(s) === null ? "" : s.exam ?? 0,
+        marksOf(s) ?? "Not recorded",
+        attendanceOf(s) ?? "Not recorded",
         s.riskLevel || "",
       ]
         .map(esc)
@@ -255,14 +256,14 @@ export default function AdminAcademicPerformance() {
             <div className="rounded-xl border border-border bg-card p-4 shadow-xs flex items-center justify-between">
               <div>
                 <div className="text-[11px] font-semibold uppercase text-muted-foreground">School Avg Score</div>
-                <div className="text-2xl font-extrabold text-foreground mt-1">{stats.avgGrade}%</div>
+                <div className="text-2xl font-extrabold text-foreground mt-1">{percent(stats.avgGrade)}</div>
               </div>
               <TrendingUp className="h-5 w-5 text-primary" />
             </div>
             <div className="rounded-xl border border-border bg-card p-4 shadow-xs flex items-center justify-between">
               <div>
                 <div className="text-[11px] font-semibold uppercase text-muted-foreground">Top Student Score</div>
-                <div className="text-2xl font-extrabold text-emerald-600 mt-1">{stats.highest}%</div>
+                <div className="text-2xl font-extrabold text-emerald-600 mt-1">{percent(stats.highest)}</div>
               </div>
               <Award className="h-5 w-5 text-emerald-600" />
             </div>
@@ -341,7 +342,8 @@ export default function AdminAcademicPerformance() {
                   ) : (
                     filtered.map((s, idx) => {
                       const mod = moduleById.get(s.moduleId);
-                      const below = Number(s.avgGrade ?? 0) < passLimit;
+                      const marks = marksOf(s);
+                      const below = isBelow(marks, passLimit);
                       return (
                         <tr key={s.id} className="hover:bg-accent/20">
                           <td className="px-4 py-3 text-muted-foreground font-semibold">{idx + 1}</td>
@@ -357,12 +359,12 @@ export default function AdminAcademicPerformance() {
                           <td className="px-4 py-3 text-muted-foreground">
                             {mod ? `${mod.code} — ${mod.name}` : s.courseName || "—"} ({s.level})
                           </td>
-                          <td className="px-4 py-3 text-center font-mono">{s.cat ?? 0}</td>
-                          <td className="px-4 py-3 text-center font-mono">{s.exam ?? 0}</td>
-                          <td className={`px-4 py-3 text-center font-extrabold ${below ? "text-red-600" : "text-emerald-600"}`}>
-                            {s.avgGrade ?? 0}%
+                          <td className="px-4 py-3 text-center font-mono">{marks === null ? "—" : s.cat ?? 0}</td>
+                          <td className="px-4 py-3 text-center font-mono">{marks === null ? "—" : s.exam ?? 0}</td>
+                          <td className={`px-4 py-3 text-center font-extrabold ${marks === null ? "text-muted-foreground" : below ? "text-red-600" : "text-emerald-600"}`}>
+                            {percent(marks)}
                           </td>
-                          <td className="px-4 py-3 text-center">{s.attendance ?? 0}%</td>
+                          <td className="px-4 py-3 text-center">{percent(attendanceOf(s))}</td>
                           <td className="px-4 py-3 text-right">
                             <span
                               className={`inline-flex rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase ${

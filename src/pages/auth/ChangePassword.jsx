@@ -29,9 +29,10 @@ export default function ChangePassword() {
   const [loading, setLoading] = useState(false);
   const [err, setErr] = useState("");
 
+  const minLength = user?.minPasswordLength || 8;
   const score = strengthOf(pw);
   const checks = [
-    { label: "At least 8 characters", ok: pw.length >= 8 },
+    { label: `At least ${minLength} characters`, ok: pw.length >= minLength },
     { label: "Includes uppercase letter", ok: /[A-Z]/.test(pw) },
     { label: "Includes a number", ok: /[0-9]/.test(pw) },
     { label: "Includes a symbol", ok: /[^A-Za-z0-9]/.test(pw) },
@@ -41,6 +42,7 @@ export default function ChangePassword() {
     e.preventDefault();
     setErr("");
     if (!current) return setErr("Enter your current password.");
+    if (pw.length < minLength) return setErr(`Use at least ${minLength} characters.`);
     if (score < 3) return setErr("Password is too weak.");
     if (pw !== confirm) return setErr("Passwords do not match.");
     setLoading(true);
@@ -99,7 +101,7 @@ export default function ChangePassword() {
                   className="h-11 w-full rounded-md border border-border bg-background px-3 pr-10 text-sm outline-none focus:border-primary focus:ring-2 focus:ring-primary/20"
                 />
                 {i === 0 && (
-                  <button type="button" onClick={() => setShow((s) => !s)} className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-muted-foreground hover:text-foreground">
+                  <button type="button" aria-label={show ? "Hide passwords" : "Show passwords"} onClick={() => setShow((s) => !s)} className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-muted-foreground hover:text-foreground">
                     {show ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                   </button>
                 )}

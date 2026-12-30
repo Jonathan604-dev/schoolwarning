@@ -36,7 +36,7 @@ export default function Parents() {
     email: "",
     relationship: "Mother",
     residence: "Nyagatare Sector",
-    preferredLanguage: "RW",
+    preferredLanguage: "",
     studentId: "",
     smsConsent: true,
   });
@@ -72,7 +72,7 @@ export default function Parents() {
       email: "",
       relationship: "Mother",
       residence: "Nyagatare Sector",
-      preferredLanguage: "RW",
+      preferredLanguage: "",
       studentId: "",
       smsConsent: true,
     });
@@ -87,7 +87,7 @@ export default function Parents() {
       email: p.email || "",
       relationship: p.relationship || "Parent",
       residence: p.residence || "Nyagatare Sector",
-      preferredLanguage: p.preferredLanguage || "RW",
+      preferredLanguage: p.preferredLanguage || "",
       studentId: p.studentId || "",
       smsConsent: p.smsConsent !== false,
     });
@@ -126,6 +126,7 @@ export default function Parents() {
   };
 
   const handleDelete = async (p) => {
+    if (!window.confirm(`Delete ${p.name}${p.studentName ? ` (parent of ${p.studentName})` : ""}? Their login is removed too.`)) return;
     try {
       const res = await parentAPI.delete(p.id);
       if (res?.success) {
@@ -278,7 +279,7 @@ export default function Parents() {
                     <td className="px-4 py-3">
                       <div className="font-semibold text-foreground">{p.name}</div>
                       <div className="text-[11px] text-muted-foreground">
-                        {p.relationship} • SMS Lang: {p.preferredLanguage || "RW"}
+                        {p.relationship} • SMS language: {p.preferredLanguage || "school default"}
                       </div>
                     </td>
                     <td className="px-4 py-3 text-xs">
@@ -435,6 +436,7 @@ export default function Parents() {
                     onChange={(e) => setFormData({ ...formData, preferredLanguage: e.target.value })}
                     className="w-full rounded-md border border-border bg-background px-3 py-2 text-xs text-foreground"
                   >
+                    <option value="">School default</option>
                     <option value="RW">Kinyarwanda</option>
                     <option value="EN">English</option>
                     <option value="EN_RW">Bilingual (RW/EN)</option>

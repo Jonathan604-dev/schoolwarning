@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback } from "react";
-import { useParams, useNavigate, Link } from "react-router-dom";
+import { useParams, useNavigate } from "react-router-dom";
+import AllowedLink from "@/components/shared/AllowedLink";
 import {
   User,
   Mail,
@@ -121,14 +122,14 @@ export default function StudentDetail() {
   const [error, setError] = useState(null);
   const [socketConnected, setSocketConnected] = useState(() => Boolean(socket.connected));
 
-  // Interactive simulated AI factors: synced from persisted DB values if set
+  // Conduct and fees stay null until someone records them.
   const [disciplineScore, setDisciplineScore] = useState(() => {
     const cached = readCachedStudent(uid, id);
-    return typeof cached?.disciplineScore === "number" ? cached.disciplineScore : 100;
+    return cached?.disciplineScore ?? null;
   });
   const [feesPaidPercent, setFeesPaidPercent] = useState(() => {
     const cached = readCachedStudent(uid, id);
-    return typeof cached?.feesPaidPercent === "number" ? cached.feesPaidPercent : 100;
+    return cached?.feesPaidPercent ?? null;
   });
 
   const [runningAnalyzer, setRunningAnalyzer] = useState(false);
@@ -178,12 +179,8 @@ export default function StudentDetail() {
         if (data?.success && data?.student) {
           setStudent(data.student);
           writeCachedStudent(uid, id, data.student);
-          if (typeof data.student.disciplineScore === "number") {
-            setDisciplineScore(data.student.disciplineScore);
-          }
-          if (typeof data.student.feesPaidPercent === "number") {
-            setFeesPaidPercent(data.student.feesPaidPercent);
-          }
+          setDisciplineScore(data.student.disciplineScore ?? null);
+          setFeesPaidPercent(data.student.feesPaidPercent ?? null);
         } else {
           setError("Failed to fetch student details.");
         }
@@ -297,7 +294,7 @@ export default function StudentDetail() {
   const getPredictionAnalysisText = () => {
     return (
       student?.aiDescription ||
-      "No dynamic AI analysis has been generated yet for this student. Click 'Run AI Analyzer' to proceed."
+      "No dynamic AI analysis has been generated yet for this student. Click 'Save and check risk' to create it."
     );
   };
 
@@ -315,11 +312,11 @@ export default function StudentDetail() {
       setRunningAnalyzer(true);
       const res = await studentAPI.rerunAnalyzer(student.id, disciplineScore, feesPaidPercent);
       if (res?.success) {
-        toast.success("AI Predictive Analytics regenerated and saved.");
+        toast.success("Saved, and the risk was checked again.");
         await loadStudent({ silent: true, force: true });
       }
     } catch (err) {
-      toast.error(err.message || "Failed to execute AI Risk Analyzer.");
+      toast.error(err.message || "Could not save.");
     } finally {
       setRunningAnalyzer(false);
     }
@@ -674,18 +671,18 @@ export default function StudentDetail() {
           </div>
           {isTeacher && student.moduleId && (
             <div className="flex items-center gap-2">
-              <Link
+              <AllowedLink
                 to={`/teacher/attendance?moduleId=${encodeURIComponent(student.moduleId)}`}
                 className="inline-flex h-7 px-2.5 items-center gap-1 rounded border border-border bg-card text-foreground hover:text-primary hover:border-primary text-[11px] font-semibold"
               >
                 <ClipboardCheck className="h-3 w-3" /> Attendance
-              </Link>
-              <Link
+              </AllowedLink>
+              <AllowedLink
                 to={`/teacher/enter-marks?moduleId=${encodeURIComponent(student.moduleId)}`}
                 className="inline-flex h-7 px-2.5 items-center gap-1 rounded border border-border bg-card text-foreground hover:text-primary hover:border-primary text-[11px] font-semibold"
               >
                 <Edit2 className="h-3 w-3" /> Enter Marks
-              </Link>
+              </AllowedLink>
             </div>
           )}
         </div>
@@ -722,9 +719,9 @@ export default function StudentDetail() {
                     <tr key={idx} className="hover:bg-accent/10 transition-colors">
                       <td className="px-4 py-3 font-mono font-bold text-primary">
                         {isTeacher && mod.moduleId ? (
-                          <Link to={`/teacher/my-classes/${mod.moduleId}`} className="hover:underline">
+                          <AllowedLink to={`/teacher/my-classes/${mod.moduleId}`} className="hover:underline">
                             {mod.code}
-                          </Link>
+                          </AllowedLink>
                         ) : (
                           mod.code
                         )}
@@ -781,16 +778,13 @@ export default function StudentDetail() {
                       </td>
                       <td className="px-4 py-3 text-right whitespace-nowrap">
                         {isTaughtByMe ? (
-                          <button
-                            type="button"
-                            onClick={() =>
-                              navigate(`/teacher/enter-marks?moduleId=${encodeURIComponent(mod.moduleId || "")}`)
-                            }
+                          <AllowedLink
+                            to={`/teacher/enter-marks?moduleId=${encodeURIComponent(mod.moduleId || "")}`}
                             className="inline-flex h-7 px-2.5 items-center gap-1 rounded border border-border bg-card text-muted-foreground hover:text-primary hover:border-primary transition-colors cursor-pointer text-[10px] font-bold shadow-xs"
                             title="Input student marks"
                           >
                             <Edit2 className="h-3 w-3" /> Input Marks
-                          </button>
+                          </AllowedLink>
                         ) : (
                           <span className="inline-flex items-center gap-1 text-[10px] text-muted-foreground bg-muted px-2 py-0.5 rounded font-medium">
                             <Lock className="h-2.5 w-2.5" /> View-Only
@@ -807,7 +801,7 @@ export default function StudentDetail() {
       </div>
 
       <div className="grid gap-6 md:grid-cols-3">
-        {/* Left Side: Student & Family Details + Simulator */}
+        {/* Left Side: Student & Family Details + Conduct and Fees */}
         <div className="md:col-span-1 space-y-6">
           <div className="rounded-xl border border-border bg-card p-5 shadow-sm space-y-4">
             <div className="flex items-center justify-between border-b border-border pb-3">
@@ -942,15 +936,15 @@ export default function StudentDetail() {
             </div>
           </div>
 
-          {/* Interactive AI Dropout Simulator Panel */}
+          {/* Conduct and school fees */}
           <div className="rounded-xl border border-border bg-card p-5 shadow-sm space-y-4">
             <div className="flex items-center gap-2 border-b border-border pb-3 justify-between">
               <div className="flex items-center gap-2">
                 <Cpu className="h-5 w-5 text-primary" />
-                <h3 className="text-sm font-bold text-foreground">AI Simulation Parameters</h3>
+                <h3 className="text-sm font-bold text-foreground">Conduct & School Fees</h3>
               </div>
               {(!hasStoredDiscipline || !hasStoredFees) && (
-                <span className="text-[10px] text-muted-foreground font-medium">Unsaved defaults</span>
+                <span className="text-[10px] text-muted-foreground font-medium">Not recorded yet</span>
               )}
             </div>
 
@@ -959,23 +953,24 @@ export default function StudentDetail() {
               <div className="space-y-1.5">
                 <div className="flex items-center justify-between text-xs">
                   <span className="flex items-center gap-1 font-semibold text-foreground">
-                    <Scale className="h-3.5 w-3.5 text-primary" /> Disciplinary Score
+                    <Scale className="h-3.5 w-3.5 text-primary" /> Conduct
                   </span>
                   <span className="font-bold text-foreground bg-muted/60 px-1.5 py-0.5 rounded font-mono">
-                    {disciplineScore}/100
+                    {disciplineScore === null ? "Not recorded" : `${disciplineScore}/100`}
                   </span>
                 </div>
                 <input
                   type="range"
                   min="30"
                   max="100"
-                  value={disciplineScore}
+                  aria-label="Conduct score"
+                  value={disciplineScore ?? 30}
                   onChange={(e) => setDisciplineScore(parseInt(e.target.value, 10))}
                   className="w-full h-1 bg-muted rounded-lg appearance-none cursor-pointer accent-primary"
                 />
                 <div className="flex items-center justify-between text-[9px] text-muted-foreground font-semibold">
-                  <span>Critical Warnings</span>
-                  <span>Good Conduct</span>
+                  <span>Poor</span>
+                  <span>Good</span>
                   <span>Excellent</span>
                 </div>
               </div>
@@ -984,28 +979,40 @@ export default function StudentDetail() {
               <div className="space-y-1.5">
                 <div className="flex items-center justify-between text-xs">
                   <span className="flex items-center gap-1 font-semibold text-foreground">
-                    <Landmark className="h-3.5 w-3.5 text-primary" /> Tuition Fees Paid
+                    <Landmark className="h-3.5 w-3.5 text-primary" /> School Fees Paid
                   </span>
                   <span className="font-bold text-foreground bg-muted/60 px-1.5 py-0.5 rounded font-mono">
-                    {feesPaidPercent}%
+                    {feesPaidPercent === null ? "Not recorded" : `${feesPaidPercent}%`}
                   </span>
                 </div>
                 <input
                   type="range"
                   min="0"
                   max="100"
-                  value={feesPaidPercent}
+                  aria-label="School fees paid"
+                  value={feesPaidPercent ?? 0}
                   onChange={(e) => setFeesPaidPercent(parseInt(e.target.value, 10))}
                   className="w-full h-1 bg-muted rounded-lg appearance-none cursor-pointer accent-primary"
                 />
                 <div className="flex items-center justify-between text-[9px] text-muted-foreground font-semibold">
-                  <span>0% (Outstanding)</span>
-                  <span>50% (Standard)</span>
-                  <span>100% (Cleared)</span>
+                  <span>0%</span>
+                  <span>50%</span>
+                  <span>100%</span>
                 </div>
               </div>
 
-              {/* Rerun AI Analyzer Action Button */}
+              {(disciplineScore !== null || feesPaidPercent !== null) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDisciplineScore(null);
+                    setFeesPaidPercent(null);
+                  }}
+                  className="text-[11px] font-semibold text-primary hover:underline cursor-pointer"
+                >
+                  Set both to "Not recorded"
+                </button>
+              )}
               <button
                 type="button"
                 disabled={runningAnalyzer}
@@ -1015,12 +1022,12 @@ export default function StudentDetail() {
                 {runningAnalyzer ? (
                   <>
                     <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                    <span>Running AI Engine...</span>
+                    <span>Saving...</span>
                   </>
                 ) : (
                   <>
                     <Cpu className="h-3.5 w-3.5" />
-                    <span>Run AI Analyzer</span>
+                    <span>Save and check risk</span>
                   </>
                 )}
               </button>
@@ -1039,7 +1046,7 @@ export default function StudentDetail() {
               <span
                 className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[9px] font-extrabold uppercase tracking-wider ${prediction.bg}`}
               >
-                {prediction.status} Risk Flag
+                {attendanceRecorded || marksRecorded ? `${prediction.status} risk` : "No data yet"}
               </span>
             </div>
 
@@ -1050,8 +1057,9 @@ export default function StudentDetail() {
                     Overall Dropout Probability
                   </span>
                   <div className="flex items-baseline gap-1.5">
-                    <span className={`text-3xl font-black ${prediction.color}`}>{prediction.probability}%</span>
-                    <span className="text-muted-foreground font-semibold">Retention Vulnerability</span>
+                    <span className={`text-3xl font-black ${prediction.color}`}>
+                      {attendanceRecorded || marksRecorded ? `${prediction.probability}%` : "Not enough data"}
+                    </span>
                   </div>
                 </div>
                 <div className="h-3 w-full bg-muted rounded-full overflow-hidden border border-border">
@@ -1063,7 +1071,7 @@ export default function StudentDetail() {
                           ? "bg-[color:var(--risk-medium)]"
                           : "bg-[color:var(--risk-high)]"
                     }`}
-                    style={{ width: `${Math.min(100, Math.max(0, prediction.probability))}%` }}
+                    style={{ width: attendanceRecorded || marksRecorded ? `${Math.min(100, Math.max(0, prediction.probability))}%` : 0 }}
                   />
                 </div>
               </div>

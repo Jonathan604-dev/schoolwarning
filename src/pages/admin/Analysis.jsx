@@ -2,6 +2,7 @@ import { useState, useEffect } from "react";
 import { Brain, RefreshCw, AlertTriangle, ShieldAlert, Loader2, Send, CheckCircle2, ClipboardList } from "lucide-react";
 import { toast } from "sonner";
 import { studentAPI, settingsAPI } from "@/lib/api";
+import { attendanceOf, marksOf, percent } from "@/lib/results";
 
 export default function Analysis() {
   const [isSyncing, setIsSyncing] = useState(false);
@@ -65,7 +66,7 @@ export default function Analysis() {
       const res = await studentAPI.intervene(
         s.id,
         "Head Teacher Follow-Up & Parent SMS",
-        `Reviewed ${s.riskLevel} risk (${s.attendance}% attendance, ${s.avgGrade}% avg marks). Parent outreach initiated.`
+        `Reviewed ${s.riskLevel} risk (attendance: ${percent(attendanceOf(s))}, marks: ${percent(marksOf(s))}). Parent outreach initiated.`
       );
       if (res?.success) {
         toast.success(`Follow-up recorded & parent SMS alert queued for ${s.name}.`);
@@ -174,10 +175,11 @@ export default function Analysis() {
                   <tr key={r.id} className="hover:bg-accent/20 transition-colors">
                     <td className="px-4 py-3">
                       <div className="font-semibold text-foreground">{r.name}</div>
-                      <div className="text-[11px] text-muted-foreground">{r.level} • Parent: {r.parentName || "Linked Guardian"}</div>
+                      <div className="text-[11px] text-muted-foreground">{r.level} • Parent: {r.parentName || "No contact yet"}</div>
                     </td>
                     <td className="px-4 py-3 text-center font-bold">
-                      {r.attendance}% Att / {r.avgGrade}% Avg
+                      <div>Attendance: {percent(attendanceOf(r))}</div>
+                      <div>Marks: {percent(marksOf(r))}</div>
                     </td>
                     <td className="px-4 py-3 text-muted-foreground max-w-md">{r.aiDescription}</td>
                     <td className="px-4 py-3 text-center">

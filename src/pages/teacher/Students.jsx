@@ -24,12 +24,14 @@ import {
   Mail,
 } from "lucide-react";
 import { toast } from "sonner";
-import { Link, useNavigate } from "react-router-dom";
+import { useNavigate } from "react-router-dom";
+import AllowedLink from "@/components/shared/AllowedLink";
 import { useStudentStore } from "@/stores/studentStore";
 import { useModuleStore } from "@/stores/moduleStore";
 import { useAuthStore } from "@/stores/authStore";
 import { studentAPI, settingsAPI } from "@/lib/api";
 import { socket } from "@/lib/socket";
+import { attendanceOf, average, catAndExam, isBelow, marksOf, percent } from "@/lib/results";
 
 const SETTINGS_CACHE_TTL_MS = 60 * 1000;
 
@@ -447,14 +449,8 @@ export default function Students() {
     const total = students.length;
     const highRisk = students.filter((s) => s.riskLevel === "High").length;
     const mediumRisk = students.filter((s) => s.riskLevel === "Medium").length;
-    const avgAttendance =
-      total > 0
-        ? Math.round(students.reduce((sum, s) => sum + Number(s.attendance ?? 0), 0) / total)
-        : 0;
-    const avgGrade =
-      total > 0
-        ? Math.round(students.reduce((sum, s) => sum + Number(s.avgGrade ?? 0), 0) / total)
-        : 0;
+    const avgAttendance = average(students.map(attendanceOf));
+    const avgGrade = average(students.map(marksOf));
     return { total, highRisk, mediumRisk, avgAttendance, avgGrade };
   }, [students]);
 
@@ -491,10 +487,10 @@ export default function Students() {
         s.courseCode || "",
         s.courseName || "",
         s.level || "",
-        s.attendance ?? 0,
-        s.cat ?? 0,
-        s.exam ?? 0,
-        s.avgGrade ?? 0,
+        attendanceOf(s) ?? "Not recorded",
+        marksOf(s) === null ? "" : s.cat ?? 0,
+        marksOf(s) === null ? "" : s.exam ?? 0,
+        marksOf(s) ?? "Not recorded",
         s.riskLevel || "",
         displayNames || "",
         phones.join(" / "),
@@ -524,19 +520,19 @@ export default function Students() {
 
   const renderStudentRow = (s, classLabel) => {
     const { displayNames, phones, emails } = formatParentSummary(s);
-    const attLow = attendanceMin != null && Number(s.attendance ?? 0) < attendanceMin;
-    const gradeLow = gpaMin != null && Number(s.avgGrade ?? 0) < gpaMin;
+    const attLow = isBelow(attendanceOf(s), attendanceMin);
+    const gradeLow = isBelow(marksOf(s), gpaMin);
     const isReviewing = reviewingId === s.id;
 
     return (
       <tr key={`${classLabel || "all"}-${s.id}`} className="hover:bg-accent/20 transition-colors">
         <td className="px-4 py-3">
-          <Link
+          <AllowedLink
             to={`/teacher/student-performance/${s.id}`}
             className="font-semibold text-foreground hover:text-primary transition-colors"
           >
             {s.name}
-          </Link>
+          </AllowedLink>
           <div className="text-[11px] text-muted-foreground flex flex-wrap items-center gap-x-1.5 gap-y-0.5 mt-0.5">
             <span className="font-mono font-semibold">{s.regNo || s.id}</span>
             <span>&bull;</span>
@@ -571,7 +567,7 @@ export default function Students() {
           <span
             className={`font-bold ${attLow ? "text-[color:var(--risk-high)]" : "text-foreground"}`}
           >
-            {s.attendance ?? 0}%
+            {percent(attendanceOf(s))}
           </span>
           {Number(s.missedDays) > 0 && (
             <div className="text-[10px] font-semibold text-red-600 dark:text-red-400">
@@ -583,10 +579,10 @@ export default function Students() {
           <span
             className={`font-bold ${gradeLow ? "text-[color:var(--risk-high)]" : "text-foreground"}`}
           >
-            {s.avgGrade ?? 0}%
+            {percent(marksOf(s))}
           </span>
           <div className="text-[10px] text-muted-foreground">
-            CAT {s.cat ?? 0} + Exam {s.exam ?? 0}
+            {catAndExam(s)}
           </div>
         </td>
         <td className="px-4 py-3 text-center">
@@ -692,12 +688,12 @@ export default function Students() {
             Export CSV
           </button>
 
-          <Link
+          <AllowedLink
             to="/teacher/student-register"
             className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-primary/30 bg-primary/5 px-3 text-xs font-semibold text-primary hover:bg-primary/10 transition-colors"
           >
             Full Registration Form
-          </Link>
+          </AllowedLink>
 
           <button
             type="button"
@@ -777,7 +773,7 @@ export default function Students() {
               </div>
               <div className="mt-2.5">
                 <h3 className="text-2xl font-extrabold text-foreground">
-                  {kpis.avgAttendance}%
+                  {percent(kpis.avgAttendance)}
                 </h3>
                 <p className="text-[11px] text-muted-foreground mt-0.5">
                   {attendanceMin != null
@@ -797,7 +793,7 @@ export default function Students() {
                 </div>
               </div>
               <div className="mt-2.5">
-                <h3 className="text-2xl font-extrabold text-foreground">{kpis.avgGrade}%</h3>
+                <h3 className="text-2xl font-extrabold text-foreground">{percent(kpis.avgGrade)}</h3>
                 <p className="text-[11px] text-muted-foreground mt-0.5">
                   {gpaMin != null ? `Warning below ${gpaMin}%` : "Live marks average"}
                 </p>
@@ -934,12 +930,12 @@ export default function Students() {
                   Create a class under My Classes first, then register learners into it.
                 </p>
                 <div className="pt-2">
-                  <Link
+                  <AllowedLink
                     to="/teacher/my-classes"
                     className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-4 py-2 text-xs font-bold text-primary-foreground hover:bg-primary/90"
                   >
                     Go to My Classes
-                  </Link>
+                  </AllowedLink>
                 </div>
               </div>
             ) : (
@@ -977,12 +973,12 @@ export default function Students() {
                       </div>
 
                       <div className="flex items-center gap-2">
-                        <Link
+                        <AllowedLink
                           to={`/teacher/my-classes/${mod.id}`}
                           className="inline-flex h-8 items-center gap-1 rounded-lg border border-border bg-background px-3 text-[11px] font-semibold text-foreground hover:bg-muted"
                         >
                           Open Class
-                        </Link>
+                        </AllowedLink>
                         <button
                           type="button"
                           onClick={() => openRegisterModal(mod.id)}
@@ -1197,13 +1193,13 @@ export default function Students() {
                   <span className="text-[11px] font-bold uppercase tracking-wider text-secondary">
                     Parents Contacts (SMS &amp; Email Alerts)
                   </span>
-                  <Link
+                  <AllowedLink
                     to="/teacher/student-register"
                     onClick={() => setIsRegisterOpen(false)}
                     className="text-[11px] font-semibold text-primary hover:underline"
                   >
                     Need DOB / District / Village? &rarr;
-                  </Link>
+                  </AllowedLink>
                 </div>
 
                 <div className="grid sm:grid-cols-3 gap-2.5">

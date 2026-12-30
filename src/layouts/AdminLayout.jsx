@@ -1,5 +1,7 @@
 import { useState, useEffect } from "react";
-import { NavLink, Outlet, useNavigate, useLocation } from "react-router-dom";
+import { NavLink, useNavigate, useLocation } from "react-router-dom";
+import AllowedOutlet from "@/components/shared/AllowedOutlet";
+import { mayOpen } from "@/lib/permissions";
 import {
   LayoutDashboard,
   Users,
@@ -7,7 +9,6 @@ import {
   UserPlus,
   GraduationCap,
   BookOpen,
-  ClipboardList,
   CalendarCheck,
   TrendingUp,
   AlertTriangle,
@@ -91,9 +92,8 @@ export default function AdminLayout() {
     { to: "/admin/students", label: "Students", icon: Users },
     { to: "/admin/parents", label: "Parents", icon: UserCheck },
     { to: "/admin/teachers", label: "Teachers", icon: UserPlus },
-    { to: "/admin/classes", label: "Classes", icon: BookOpen },
+    { to: "/admin/classes", label: "Classes & Subjects", icon: BookOpen },
     { to: "/admin/move-up", label: "Move Classes Up", icon: GraduationCap },
-    { to: "/admin/subjects", label: "Subjects", icon: ClipboardList },
     { to: "/admin/attendance", label: "Attendance", icon: CalendarCheck },
     { to: "/admin/academic-performance", label: "Academic Performance", icon: TrendingUp },
     {
@@ -102,12 +102,12 @@ export default function AdminLayout() {
       icon: AlertTriangle,
       badge: warningCount > 0 ? warningCount : null,
     },
-    { to: "/admin/interventions", label: "Interventions", icon: HeartHandshake },
-    { to: "/admin/sms-notifications", label: "SMS Notifications", icon: MessageSquare },
+    { to: "/admin/interventions", label: "Follow-Ups", icon: HeartHandshake },
+    { to: "/admin/sms-notifications", label: "Messages Sent", icon: MessageSquare },
     { to: "/admin/announcements", label: "Announcements", icon: Megaphone },
     { to: "/admin/reports-analytics", label: "Reports & Analytics", icon: BarChart3 },
     { to: "/admin/settings", label: "Settings", icon: Settings },
-  ];
+  ].filter((item) => mayOpen(user, item.to));
 
   return (
     <div className="flex min-h-screen w-full bg-background text-foreground overflow-x-hidden">
@@ -367,7 +367,7 @@ export default function AdminLayout() {
 
         {/* Main Workspace */}
         <main className="flex-1 p-4 md:p-6 bg-muted/25 dark:bg-background">
-          <Outlet />
+          <AllowedOutlet />
         </main>
       </div>
     </div>

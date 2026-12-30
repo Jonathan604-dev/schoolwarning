@@ -17,12 +17,13 @@ import {
   WifiOff,
   UserPlus,
 } from "lucide-react";
-import { Link } from "react-router-dom";
+import AllowedLink from "@/components/shared/AllowedLink";
 import { toast } from "sonner";
 import { useModuleStore } from "@/stores/moduleStore";
 import { useAuthStore } from "@/stores/authStore";
 import { departmentAPI } from "@/lib/api";
 import { socket } from "@/lib/socket";
+import { average, percent } from "@/lib/results";
 
 const CLASS_LEVELS = [
   "Senior 1",
@@ -239,14 +240,7 @@ export default function Modules() {
     () => modules.filter((m) => Number(m.enrolled || 0) > 0),
     [modules]
   );
-  const overallAvgAtt = classesWithStudents.length
-    ? Number(
-        (
-          classesWithStudents.reduce((acc, m) => acc + Number(m.avgAttendance || 0), 0) /
-          classesWithStudents.length
-        ).toFixed(1)
-      )
-    : null;
+  const overallAvgAtt = average(classesWithStudents.map((m) => m.avgAttendance));
 
   return (
     <div className="space-y-6">
@@ -282,12 +276,12 @@ export default function Modules() {
             <Plus className="h-4 w-4" /> Create Class
           </button>
 
-          <Link
+          <AllowedLink
             to="/teacher/reports"
             className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-border bg-card px-4 text-xs font-semibold text-foreground hover:bg-accent"
           >
             Export Class Reports <ArrowRight className="h-3.5 w-3.5" />
-          </Link>
+          </AllowedLink>
         </div>
       </div>
 
@@ -345,12 +339,12 @@ export default function Modules() {
                   </option>
                 ))}
               </select>
-              <Link
+              <AllowedLink
                 to="/teacher/student-register"
                 className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-secondary px-3 text-xs font-bold text-secondary-foreground hover:bg-secondary/90"
               >
                 <UserPlus className="h-3.5 w-3.5" /> Register Student
-              </Link>
+              </AllowedLink>
             </div>
           </div>
 
@@ -434,14 +428,14 @@ export default function Modules() {
                       <span className="text-[10px] text-muted-foreground block">Attendance</span>
                       <span className="font-bold text-foreground inline-flex items-center gap-1">
                         <Calendar className="h-3 w-3 text-secondary" />{" "}
-                        {m.enrolled > 0 ? `${m.avgAttendance}%` : "—"}
+                        {percent(m.avgAttendance)}
                       </span>
                     </div>
                     <div>
                       <span className="text-[10px] text-muted-foreground block">Avg Marks</span>
                       <span className="font-bold text-foreground inline-flex items-center gap-1">
                         <Award className="h-3 w-3 text-amber-500" />{" "}
-                        {m.enrolled > 0 ? `${m.avgGrade}%` : "—"}
+                        {percent(m.avgGrade)}
                       </span>
                     </div>
                   </div>
@@ -455,25 +449,25 @@ export default function Modules() {
                       <ShieldAlert className="h-3.5 w-3.5" /> {m.atRisk || 0} high-risk
                     </span>
                     <div className="flex items-center gap-2.5">
-                      <Link
+                      <AllowedLink
                         to={`/teacher/my-classes/${m.id}`}
                         className="inline-flex items-center gap-1 text-muted-foreground hover:text-primary font-semibold"
                         title="View Class Details"
                       >
                         <Eye className="h-3.5 w-3.5" /> View
-                      </Link>
-                      <Link
+                      </AllowedLink>
+                      <AllowedLink
                         to={`/teacher/attendance?moduleId=${encodeURIComponent(m.id)}`}
                         className="text-primary font-semibold hover:underline"
                       >
                         Attendance
-                      </Link>
-                      <Link
+                      </AllowedLink>
+                      <AllowedLink
                         to={`/teacher/enter-marks?moduleId=${encodeURIComponent(m.id)}`}
                         className="text-secondary font-semibold hover:underline"
                       >
                         Marks
-                      </Link>
+                      </AllowedLink>
                     </div>
                   </div>
                 </div>

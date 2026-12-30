@@ -171,9 +171,14 @@ export default function Login() {
           <div onClick={(e) => e.stopPropagation()} className="w-full max-w-md rounded-xl border border-border bg-card p-6 shadow-xl">
             <h2 className="text-lg font-semibold">Forgot your password?</h2>
             <p className="mt-2 text-sm text-muted-foreground">
-              Please contact your School Administrator (Head Teacher) or System Administrator to reset your password. Super Admins can be reached at{" "}
-              <span className="font-medium text-foreground">support@gsnyagatare.rw</span>.
+              Ask your Head Teacher or the school office for a new one. You can also write to the school: give your name and phone number so they can call you.
             </p>
+            <Link
+              to="/contact"
+              className="mr-2 mt-4 inline-flex h-9 items-center justify-center rounded-md border border-border px-4 text-sm font-semibold text-foreground hover:bg-muted"
+            >
+              Write to the school
+            </Link>
             <button
               onClick={() => setForgotOpen(false)}
               className="mt-4 inline-flex h-9 items-center justify-center rounded-md bg-primary px-4 text-sm font-semibold text-primary-foreground hover:bg-primary/90"

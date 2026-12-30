@@ -17,7 +17,7 @@ import {
   ShieldCheck,
 } from "lucide-react";
 import { toast } from "sonner";
-import { userAPI, departmentAPI } from "@/lib/api";
+import { settingsAPI, userAPI, departmentAPI } from "@/lib/api";
 import { useAuthStore } from "@/stores/authStore";
 
 const ROLE_OPTIONS = [
@@ -26,57 +26,13 @@ const ROLE_OPTIONS = [
   { value: "SUPER_ADMIN", label: "System Administrator" },
 ];
 
-const DEFAULT_ROLE_PERMS = {
-  SUPER_ADMIN: [
-    "MANAGE_USERS",
-    "ASSIGN_ROLES",
-    "ACTIVATE_DEACTIVATE_ACCOUNTS",
-    "RESET_PASSWORDS",
-    "MANAGE_SYSTEM_SETTINGS",
-    "CONFIGURE_SMS_EMAIL",
-    "VIEW_AUDIT_LOGS",
-    "MANAGE_SECURITY_ACCESS",
-    "MONITOR_SYSTEM_HEALTH",
-  ],
-  CAMPUS_ADMIN: [
-    "REGISTER_STUDENTS",
-    "LINK_PARENTS",
-    "VIEW_EARLY_WARNINGS",
-    "RECORD_INTERVENTIONS",
-    "TRIGGER_PARENT_SMS",
-    "VIEW_SCHOOL_REPORTS",
-  ],
-  TEACHER: [
-    "RECORD_DAILY_ATTENDANCE",
-    "ENTER_ACADEMIC_MARKS",
-    "VIEW_CLASS_WARNINGS",
-    "RECORD_INTERVENTIONS",
-    "TRIGGER_PARENT_SMS",
-  ],
-};
+const ALL_CLASSES = { key: "ACCESS_ALL_CLASSES", label: "See all classes, not only their own", roles: ["TEACHER"] };
 
-const PERMISSION_LABELS = {
-  MANAGE_USERS: "Manage Users",
-  ASSIGN_ROLES: "Assign Roles",
-  ACTIVATE_DEACTIVATE_ACCOUNTS: "Activate / Deactivate",
-  RESET_PASSWORDS: "Reset Passwords",
-  MANAGE_SYSTEM_SETTINGS: "System Settings",
-  CONFIGURE_SMS_EMAIL: "SMS & Email Config",
-  VIEW_AUDIT_LOGS: "Audit Logs",
-  MANAGE_SECURITY_ACCESS: "Security & Access",
-  MONITOR_SYSTEM_HEALTH: "System Health",
-  REGISTER_STUDENTS: "Register Students",
-  LINK_PARENTS: "Link Parents",
-  VIEW_EARLY_WARNINGS: "View Warnings",
-  RECORD_INTERVENTIONS: "Interventions",
-  TRIGGER_PARENT_SMS: "Send Parent SMS",
-  VIEW_SCHOOL_REPORTS: "School Reports",
-  RECORD_DAILY_ATTENDANCE: "Daily Attendance",
-  ENTER_ACADEMIC_MARKS: "Enter Marks",
-  VIEW_CLASS_WARNINGS: "Class Warnings",
+const newPassword = (length) => {
+  const chars = "abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789!@#$%";
+  const numbers = crypto.getRandomValues(new Uint32Array(Math.max(12, length)));
+  return Array.from(numbers, (n) => chars[n % chars.length]).join("");
 };
-
-const ALL_ASSIGNABLE_PERMS = Object.keys(PERMISSION_LABELS);
 
 const roleBadge = (role) => {
   if (role === "SUPER_ADMIN") return "bg-purple-500/10 text-purple-600 border-purple-500/20";
@@ -94,6 +50,10 @@ const roleLabel = (role) => {
 export default function Admins() {
   const currentUser = useAuthStore((s) => s.user);
   const [users, setUsers] = useState([]);
+  const [catalog, setCatalog] = useState([]);
+  const choices = (role) => [...catalog, ALL_CLASSES].filter((p) => p.roles.includes(role));
+  const defaultsFor = (role) => catalog.filter((p) => p.roles.includes(role)).map((p) => p.key);
+  const labelOf = (key) => [...catalog, ALL_CLASSES].find((p) => p.key === key)?.label || key;
   const [departments, setDepartments] = useState([]);
   const [loading, setLoading] = useState(true);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -117,25 +77,25 @@ export default function Admins() {
     department: "Mathematics & Sciences",
     status: "active",
     password: "",
-    permissions: DEFAULT_ROLE_PERMS.CAMPUS_ADMIN,
+    permissions: [],
   });
 
   const fetchData = async () => {
     try {
       setLoading(true);
-      const [userRes, deptRes] = await Promise.all([
+      const [userRes, deptRes, settingsRes] = await Promise.all([
         userAPI.getAll("ALL"),
         departmentAPI.getAll().catch(() => ({ success: false, departments: [] })),
+        settingsAPI.get(),
       ]);
+      setCatalog(settingsRes.permissionCatalog || []);
 
       if (userRes?.success) {
         setUsers(
           (userRes.users || []).map((u) => ({
             ...u,
             status: u.status || "active",
-            permissions: Array.isArray(u.permissions) && u.permissions.length > 0
-              ? u.permissions
-              : DEFAULT_ROLE_PERMS[u.role] || [],
+            permissions: u.permissions || [],
           }))
         );
       }
@@ -159,11 +119,7 @@ export default function Admins() {
   };
 
   const generatePassword = () => {
-    const chars = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789!@#$%";
-    let pw = "GSN-";
-    for (let i = 0; i < 8; i++) {
-      pw += chars.charAt(Math.floor(Math.random() * chars.length));
-    }
+    const pw = newPassword(currentUser?.minPasswordLength || 8);
     setFormData((prev) => ({ ...prev, password: pw }));
     handleCopy(pw, "Generated temporary password");
   };
@@ -172,7 +128,7 @@ export default function Admins() {
     setFormData((prev) => ({
       ...prev,
       role: nextRole,
-      permissions: [...(DEFAULT_ROLE_PERMS[nextRole] || [])],
+      permissions: defaultsFor(nextRole),
     }));
   };
 
@@ -195,7 +151,7 @@ export default function Admins() {
       department: departments[0]?.name || "Mathematics & Sciences",
       status: "active",
       password: "",
-      permissions: [...(DEFAULT_ROLE_PERMS[presetRole] || [])],
+      permissions: defaultsFor(presetRole),
     });
     setIsCreateOpen(true);
   };
@@ -212,9 +168,7 @@ export default function Admins() {
       department: u.department || "Mathematics & Sciences",
       status: u.status || "active",
       password: "",
-      permissions: Array.isArray(u.permissions) && u.permissions.length > 0
-        ? u.permissions
-        : [...(DEFAULT_ROLE_PERMS[u.role] || [])],
+      permissions: u.permissions || [],
     });
     setIsEditOpen(true);
   };
@@ -226,11 +180,8 @@ export default function Admins() {
 
   const handleResetPassword = async (targetUser = selectedUser) => {
     if (!targetUser) return;
-    const chars = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789!@#$%";
-    let newPw = "GSN-";
-    for (let i = 0; i < 8; i++) {
-      newPw += chars.charAt(Math.floor(Math.random() * chars.length));
-    }
+    if (!window.confirm(`Create a new password for ${targetUser.name}? The old password stops working.`)) return;
+    const newPw = newPassword(currentUser?.minPasswordLength || 8);
 
     try {
       setIsSubmitting(true);
@@ -538,7 +489,7 @@ export default function Admins() {
                       <div className="flex flex-wrap gap-1 max-w-xs">
                         {(u.permissions || []).slice(0, 3).map((perm) => (
                           <span key={perm} className="rounded bg-muted px-1.5 py-0.5 text-[10px] font-medium">
-                            {PERMISSION_LABELS[perm] || perm}
+                            {labelOf(perm)}
                           </span>
                         ))}
                         {(u.permissions || []).length > 3 && (
@@ -719,7 +670,7 @@ export default function Admins() {
               <div className="space-y-2 rounded-lg border border-border bg-muted/20 p-3">
                 <span className="text-xs font-bold text-foreground block">Assigned Permissions</span>
                 <div className="grid grid-cols-2 gap-1.5 max-h-36 overflow-y-auto">
-                  {ALL_ASSIGNABLE_PERMS.map((perm) => (
+                  {choices(formData.role).map(({ key: perm }) => (
                     <label key={perm} className="flex items-center gap-2 text-[11px] text-muted-foreground cursor-pointer">
                       <input
                         type="checkbox"
@@ -727,7 +678,7 @@ export default function Admins() {
                         onChange={() => toggleFormPermission(perm)}
                         className="rounded border-border"
                       />
-                      <span>{PERMISSION_LABELS[perm]}</span>
+                      <span>{labelOf(perm)}</span>
                     </label>
                   ))}
                 </div>
@@ -848,7 +799,7 @@ export default function Admins() {
               <div className="space-y-2 rounded-lg border border-border bg-muted/20 p-3">
                 <span className="text-xs font-bold text-foreground block">User Permissions</span>
                 <div className="grid grid-cols-2 gap-1.5 max-h-36 overflow-y-auto">
-                  {ALL_ASSIGNABLE_PERMS.map((perm) => (
+                  {choices(formData.role).map(({ key: perm }) => (
                     <label key={perm} className="flex items-center gap-2 text-[11px] text-muted-foreground cursor-pointer">
                       <input
                         type="checkbox"
@@ -856,7 +807,7 @@ export default function Admins() {
                         onChange={() => toggleFormPermission(perm)}
                         className="rounded border-border"
                       />
-                      <span>{PERMISSION_LABELS[perm]}</span>
+                      <span>{labelOf(perm)}</span>
                     </label>
                   ))}
                 </div>

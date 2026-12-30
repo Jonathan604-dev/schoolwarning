@@ -602,7 +602,7 @@ When a teacher saves attendance or marks, the system decides whether parents sho
 ---
 
 ## 2.8 Testing
-The backend has 20 automated tests, run with `npm test`. They use temporary data and a simulated SMS provider. All 20 pass with file storage and with PostgreSQL. They cover:
+The backend has 31 automated tests, run with `npm test`. They use temporary data and a simulated SMS provider. All 31 pass with file storage; the first 20 were also run with PostgreSQL. They cover:
 
 * access rules for teachers, administrators and parents, and deactivated accounts;
 * PIN enrollment and limits on attempts;
@@ -611,6 +611,7 @@ The backend has 20 automated tests, run with `npm test`. They use temporary data
 * absence messages, the request to come to school, and the extra support list;
 * SMS language, consent and repeated alerts;
 * risk calculation with missing data;
+* settings and permissions: each switch is checked on the server, including maintenance, password length and sign-out time;
 * several people saving at the same time.
 
 Further checks on a temporary PostgreSQL database covered a server restart, a database failure, two servers running together, and import and export of data. The main new screens were also checked in a real browser, including the parent portal at phone size.

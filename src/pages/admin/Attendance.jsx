@@ -2,6 +2,7 @@ import { useState, useEffect } from "react";
 import { Calendar, Users, AlertTriangle, Send, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { studentAPI, settingsAPI } from "@/lib/api";
+import { attendanceOf, average, isBelow, percent } from "@/lib/results";
 
 export default function Attendance() {
   const [students, setStudents] = useState([]);
@@ -37,24 +38,19 @@ export default function Attendance() {
   }, []);
 
   const warnings = students
-    .filter((s) => parseFloat(s.attendance) < attendanceLimit)
-    .map((s) => {
-      const diff = 100 - parseFloat(s.attendance);
-      const consecutiveMissed = s.missedDays || Math.max(1, Math.round(diff / 6));
-      return {
+    .filter((s) => isBelow(attendanceOf(s), attendanceLimit))
+    .map((s) => ({
         id: s.id,
         studentName: s.name,
         level: s.level || "Senior 1",
-        attendanceRate: parseFloat(s.attendance),
-        consecutiveMissed,
+        attendanceRate: attendanceOf(s),
+        missedDays: Number(s.missedDays || 0),
         course: s.course_name || s.department || "Core Classes",
-        parentPhone: s.parentPhone || s.parentName || "Linked Parent",
-      };
-    });
+        parentPhone: s.parentPhone || s.parentName || "No contact yet",
+      }));
 
-  const avgAttendance = students.length > 0
-    ? (students.reduce((acc, s) => acc + parseFloat(s.attendance), 0) / students.length).toFixed(1)
-    : "0.0";
+  const avgAttendance = average(students.map(attendanceOf));
+  const recordedCount = students.filter((s) => attendanceOf(s) !== null).length;
 
   const monitoredClasses = new Set(students.map((s) => s.level || s.department).filter(Boolean)).size;
 
@@ -92,7 +88,7 @@ export default function Attendance() {
           </div>
           <div>
             <div className="text-[10px] uppercase font-bold text-muted-foreground tracking-wider">School Avg Attendance</div>
-            <div className="text-lg font-bold text-foreground">{avgAttendance}%</div>
+            <div className="text-lg font-bold text-foreground">{percent(avgAttendance)}</div>
           </div>
         </div>
 
@@ -140,7 +136,9 @@ export default function Attendance() {
               {warnings.length === 0 ? (
                 <tr>
                   <td colSpan="6" className="px-4 py-10 text-center text-muted-foreground">
-                    No students currently below the {attendanceLimit}% school attendance threshold.
+                    {recordedCount === 0
+                      ? "No attendance has been recorded this term yet."
+                      : `No students are below the ${attendanceLimit}% attendance limit.`}
                   </td>
                 </tr>
               ) : (
@@ -149,7 +147,7 @@ export default function Attendance() {
                     <td className="px-4 py-3 font-semibold text-foreground">{w.studentName}</td>
                     <td className="px-4 py-3 text-muted-foreground">{w.level} • {w.course}</td>
                     <td className="px-4 py-3 text-center font-bold text-[color:var(--risk-high)]">{w.attendanceRate}%</td>
-                    <td className="px-4 py-3 text-center font-bold text-foreground">{w.consecutiveMissed} days</td>
+                    <td className="px-4 py-3 text-center font-bold text-foreground">{w.missedDays} {w.missedDays === 1 ? "day" : "days"}</td>
                     <td className="px-4 py-3 text-muted-foreground">{w.parentPhone}</td>
                     <td className="px-4 py-3 text-right">
                       <button

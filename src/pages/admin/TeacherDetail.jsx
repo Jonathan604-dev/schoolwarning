@@ -3,6 +3,7 @@ import { useParams, Link } from "react-router-dom";
 import { User, Mail, Phone, BookOpen, Users, Calendar, Award, ArrowLeft, Shield, Sparkles, Loader2 } from "lucide-react";
 import { teacherAPI } from "@/lib/api";
 import { toast } from "sonner";
+import { percent } from "@/lib/results";
 
 export default function TeacherDetail() {
   const { id } = useParams();
@@ -53,7 +54,7 @@ export default function TeacherDetail() {
       <div className="flex min-h-[400px] flex-col items-center justify-center gap-3">
         <Loader2 className="h-10 w-10 text-primary animate-spin" />
         <p className="text-sm text-muted-foreground font-medium animate-pulse">
-          Retrieving academic registers and compiling AI teaching insights...
+          Retrieving academic registers and class results...
         </p>
       </div>
     );
@@ -101,7 +102,7 @@ export default function TeacherDetail() {
           <div>
             <h1 className="text-xl font-bold text-foreground leading-snug">{teacher.name}</h1>
             <p className="text-xs text-muted-foreground mt-0.5">
-              Supervising Lecturer at G.S NYAGATARE **{teacher.department} Department**
+              Teacher, {teacher.department}
             </p>
           </div>
         </div>
@@ -123,8 +124,8 @@ export default function TeacherDetail() {
             <Users className="h-5.5 w-5.5" />
           </div>
           <div>
-            <span className="text-[10px] uppercase font-bold text-muted-foreground tracking-wider block">Supervised Enrolls</span>
-            <span className="text-lg font-black text-foreground">{teacher.studentsCount} Students</span>
+            <span className="text-[10px] uppercase font-bold text-muted-foreground tracking-wider block">Students</span>
+            <span className="text-lg font-black text-foreground">{teacher.studentsCount}</span>
           </div>
         </div>
 
@@ -134,7 +135,7 @@ export default function TeacherDetail() {
           </div>
           <div>
             <span className="text-[10px] uppercase font-bold text-muted-foreground tracking-wider block">Recorded Attendance</span>
-            <span className="text-lg font-black text-foreground">{teacher.avgAttendance}% Average</span>
+            <span className="text-lg font-black text-foreground">{percent(teacher.avgAttendance)}</span>
           </div>
         </div>
 
@@ -144,41 +145,8 @@ export default function TeacherDetail() {
           </div>
           <div>
             <span className="text-[10px] uppercase font-bold text-muted-foreground tracking-wider block">Active Courses</span>
-            <span className="text-lg font-black text-foreground">{teacher.activeCourses} Modules</span>
+            <span className="text-lg font-black text-foreground">{teacher.modules.length}</span>
           </div>
-        </div>
-      </div>
-
-      {/* Dynamic AI Insights & Analysis Panel */}
-      <div className="rounded-xl border border-primary/20 bg-primary/5 p-6 shadow-xs relative overflow-hidden">
-        <div className="absolute right-0 top-0 translate-x-4 -translate-y-4 opacity-5 pointer-events-none">
-          <Sparkles className="h-44 w-44 text-primary" />
-        </div>
-
-        <div className="flex items-center gap-2 mb-4">
-          <div className="rounded-md bg-primary/10 p-1.5 text-primary">
-            <Sparkles className="h-4 w-4" />
-          </div>
-          <div>
-            <h3 className="text-sm font-bold text-foreground">AI Teacher Performance & Retention Insights</h3>
-            <p className="text-[10px] text-muted-foreground">Automated observations computed from active student records & module indices.</p>
-          </div>
-        </div>
-
-        <div className="space-y-3.5 text-xs leading-relaxed text-muted-foreground">
-          {teacher.insights && teacher.insights.length > 0 ? (
-            teacher.insights.map((insight, idx) => (
-              <div
-                key={idx}
-                className="flex items-start gap-2.5 p-3 rounded-lg border border-border bg-card shadow-2xs transition-transform duration-200"
-              >
-                <div className="mt-0.5 h-1.5 w-1.5 shrink-0 rounded-full bg-primary" />
-                <p className="text-foreground/90">{insight.replace(/\*\*|#/g, "")}</p>
-              </div>
-            ))
-          ) : (
-            <p className="italic text-muted-foreground">No dynamic AI insights are currently compiled for this profile.</p>
-          )}
         </div>
       </div>
 
@@ -240,8 +208,8 @@ export default function TeacherDetail() {
                       <td className="px-3 py-3 font-semibold font-mono text-primary">{m.code}</td>
                       <td className="px-3 py-3 font-semibold text-foreground">{m.name}</td>
                       <td className="px-3 py-3 text-center text-foreground font-semibold">{m.enrolled} Students</td>
-                      <td className="px-3 py-3 text-center text-foreground font-semibold">{m.avgAttendance}%</td>
-                      <td className="px-3 py-3 text-center text-foreground font-bold">{m.avgGrade}% Mark</td>
+                      <td className="px-3 py-3 text-center text-foreground font-semibold">{percent(m.avgAttendance)}</td>
+                      <td className="px-3 py-3 text-center text-foreground font-bold">{percent(m.avgGrade)}</td>
                     </tr>
                   ))
                 ) : (

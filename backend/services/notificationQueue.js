@@ -28,7 +28,7 @@ export const trimNotificationLogs = (logs) =>
 export const createNotificationWorker = ({ update, getConfig, onChange }) => {
   let timer = null;
 
-  const deliver = async (job) => {
+  const deliver = async (job, cfg) => {
     if (job.channel === "SMS") return sendSms(job.recipients, job.message);
     const result = await sendParentIssueEmail({
       toEmails: job.recipients,
@@ -36,6 +36,7 @@ export const createNotificationWorker = ({ update, getConfig, onChange }) => {
       studentName: job.studentName,
       issueTitle: job.subject,
       issueDetails: job.message,
+      replyTo: cfg.emailReplyTo,
     });
     return { ok: result.sent.length > 0, accepted: result.sent.length, error: result.error || (result.sent.length ? "" : "Email was not accepted.") };
   };
@@ -43,8 +44,10 @@ export const createNotificationWorker = ({ update, getConfig, onChange }) => {
   const sendAll = async (channel) => {
     let more = true;
     while (more) {
+      let cfg = {};
       const jobs = await update((db) => {
-        if (channel === "SMS" && isQuietTime(getConfig(db))) return [];
+        cfg = getConfig(db);
+        if (channel === "SMS" && isQuietTime(cfg)) return [];
         const due = (db.notificationLogs || [])
           .filter((l) => l.status === "queued" && l.channel === channel)
           .slice(-BATCH_SIZE[channel]);
@@ -54,7 +57,7 @@ export const createNotificationWorker = ({ update, getConfig, onChange }) => {
       more = jobs.length === BATCH_SIZE[channel];
       if (jobs.length === 0) break;
 
-      const results = await Promise.all(jobs.map(deliver));
+      const results = await Promise.all(jobs.map((job) => deliver(job, cfg)));
       await update((db) => {
         jobs.forEach((job, i) => {
           const log = db.notificationLogs.find((l) => l.id === job.id);

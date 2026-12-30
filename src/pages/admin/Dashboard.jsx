@@ -34,10 +34,11 @@ import {
   LabelList,
 } from "recharts";
 import { toast } from "sonner";
-import { Link } from "react-router-dom";
+import AllowedLink from "@/components/shared/AllowedLink";
 import { useAuthStore } from "@/stores/authStore";
 import { analyticsAPI, studentAPI } from "@/lib/api";
 import { socket } from "@/lib/socket";
+import { percent } from "@/lib/results";
 
 const CACHE_TTL_MS = 60 * 1000;
 
@@ -204,8 +205,8 @@ export default function Dashboard() {
     totalTeachers: 0,
     totalParents: 0,
     classesCount: 0,
-    averageAttendance: 0,
-    averageGrade: 0,
+    averageAttendance: null,
+    averageGrade: null,
     atRiskCount: 0,
     highRiskCount: 0,
     mediumRiskCount: 0,
@@ -251,14 +252,14 @@ export default function Dashboard() {
     {
       label: "Total Parents",
       value: summary.totalParents,
-      sub: `${summary.parentEngagement?.engagementRate ?? 0}% engaged`,
+      sub: summary.totalParents ? `${summary.parentEngagement?.engagementRate ?? 0}% engaged` : "No contacts yet",
       icon: UsersRound,
       circleBg: "bg-[#08439E]",
       to: "/admin/parents",
     },
     {
       label: "Attendance Rate",
-      value: `${summary.averageAttendance}%`,
+      value: percent(summary.averageAttendance),
       sub: `Min ${summary.thresholds?.attendanceLimit ?? 80}%`,
       icon: CalendarCheck,
       circleBg: "bg-[#059669]",
@@ -345,7 +346,7 @@ export default function Dashboard() {
         {kpiCards.map((card) => {
           const Icon = card.icon;
           return (
-            <Link
+            <AllowedLink
               key={card.label}
               to={card.to}
               className="rounded-xl border border-border bg-card p-3.5 shadow-xs hover:border-primary/40 transition-all flex items-center gap-3"
@@ -368,7 +369,7 @@ export default function Dashboard() {
                   </span>
                 </div>
               </div>
-            </Link>
+            </AllowedLink>
           );
         })}
       </div>
@@ -484,12 +485,12 @@ export default function Dashboard() {
                     <CartesianGrid strokeDasharray="3 3" stroke="currentColor" className="opacity-15" />
                     <XAxis dataKey="label" tick={{ fontSize: 10 }} />
                     <YAxis domain={[0, 100]} tickFormatter={(v) => `${v}%`} tick={{ fontSize: 10 }} />
-                    <Tooltip formatter={(v) => `${v}%`} />
+                    <Tooltip formatter={(v) => percent(v)} />
                     <Bar dataKey="avgGrade" name="Avg Marks" fill="#08439E" radius={[4, 4, 0, 0]}>
-                      <LabelList dataKey="avgGrade" position="top" formatter={(v) => `${v}%`} style={{ fontSize: 10, fill: "#64748b" }} />
+                      <LabelList dataKey="avgGrade" position="top" formatter={(v) => percent(v, "")} style={{ fontSize: 10, fill: "#64748b" }} />
                     </Bar>
                     <Bar dataKey="avgAttendance" name="Avg Attendance" fill="#059669" radius={[4, 4, 0, 0]}>
-                      <LabelList dataKey="avgAttendance" position="top" formatter={(v) => `${v}%`} style={{ fontSize: 10, fill: "#64748b" }} />
+                      <LabelList dataKey="avgAttendance" position="top" formatter={(v) => percent(v, "")} style={{ fontSize: 10, fill: "#64748b" }} />
                     </Bar>
                   </BarChart>
                 </ResponsiveContainer>
@@ -504,12 +505,12 @@ export default function Dashboard() {
             <div className="flex items-center gap-2 text-sm font-bold">
               <ShieldAlert className="h-4 w-4" /> Student Risk Overview
             </div>
-            <Link
+            <AllowedLink
               to="/admin/early-warnings"
               className="text-[11px] font-semibold text-blue-100 hover:underline"
             >
               Details &rarr;
-            </Link>
+            </AllowedLink>
           </div>
 
           <div className="p-4 flex-1 flex items-center justify-between gap-2">
@@ -572,12 +573,12 @@ export default function Dashboard() {
             <div className="flex items-center gap-2 text-sm font-bold">
               <Users className="h-4 w-4" /> Recent Students Requiring Attention
             </div>
-            <Link
+            <AllowedLink
               to="/admin/early-warnings"
               className="inline-flex items-center gap-1 rounded bg-white/15 hover:bg-white/25 px-2 py-0.5 text-[11px] font-semibold"
             >
               View All <ArrowRight className="h-3 w-3" />
-            </Link>
+            </AllowedLink>
           </div>
 
           <div className="overflow-x-auto flex-1">
@@ -605,16 +606,16 @@ export default function Dashboard() {
                     <tr key={st.id} className="hover:bg-accent/20">
                       <td className="px-3 py-2.5 text-muted-foreground font-semibold">{idx + 1}</td>
                       <td className="px-3 py-2.5 font-bold">
-                        <Link
+                        <AllowedLink
                           to={`/admin/students/${st.id}`}
                           className="text-foreground hover:text-primary hover:underline"
                         >
                           {st.name}
-                        </Link>
+                        </AllowedLink>
                       </td>
                       <td className="px-3 py-2.5 text-muted-foreground">{st.classLabel}</td>
-                      <td className="px-3 py-2.5 text-center font-semibold">{st.attendance}%</td>
-                      <td className="px-3 py-2.5 text-center font-semibold">{st.avgGrade}%</td>
+                      <td className="px-3 py-2.5 text-center font-semibold">{percent(st.attendance)}</td>
+                      <td className="px-3 py-2.5 text-center font-semibold">{percent(st.avgGrade)}</td>
                       <td className="px-3 py-2.5 text-center">
                         <span
                           className={`inline-flex rounded-full px-2 py-0.5 text-[10px] font-bold ${
@@ -661,12 +662,12 @@ export default function Dashboard() {
             <div className="flex items-center gap-2 text-sm font-bold">
               <Clock className="h-4 w-4" /> Recent Activities
             </div>
-            <Link
+            <AllowedLink
               to="/admin/interventions"
               className="inline-flex items-center gap-1 rounded bg-white/15 hover:bg-white/25 px-2 py-0.5 text-[11px] font-semibold"
             >
               View All <ArrowRight className="h-3 w-3" />
-            </Link>
+            </AllowedLink>
           </div>
 
           <div className="p-4 flex-1">
@@ -712,7 +713,7 @@ export default function Dashboard() {
             ].map((act) => {
               const Icon = act.icon;
               return (
-                <Link
+                <AllowedLink
                   key={act.to}
                   to={act.to}
                   className="rounded-xl border border-border bg-background/70 hover:bg-primary/5 hover:border-primary/40 p-3.5 text-center flex flex-col items-center justify-center gap-2 transition-all h-full"
@@ -721,7 +722,7 @@ export default function Dashboard() {
                   <span className="text-xs font-bold text-foreground leading-tight">
                     {act.label}
                   </span>
-                </Link>
+                </AllowedLink>
               );
             })}
           </div>

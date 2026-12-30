@@ -2,9 +2,11 @@ import { useState, useEffect } from "react";
 import { Link } from "react-router-dom";
 import { Plus, Search, Trash2, UserPlus, X, Edit, Eye, Loader2 } from "lucide-react";
 import { toast } from "sonner";
+import { useAuthStore } from "@/stores/authStore";
 import { teacherAPI, departmentAPI } from "@/lib/api";
 
 export default function Teachers() {
+  const minPassword = useAuthStore((st) => st.user?.minPasswordLength) || 8;
   const [teachers, setTeachers] = useState([]);
   const [departments, setDepartments] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -95,8 +97,8 @@ export default function Teachers() {
       return;
     }
 
-    if (formData.password.length < 6) {
-      toast.error("First login password must be at least 6 characters.");
+    if (formData.password.length < minPassword) {
+      toast.error(`First login password must be at least ${minPassword} characters.`);
       return;
     }
 
@@ -166,6 +168,9 @@ export default function Teachers() {
   };
 
   const handleDelete = async (id, name) => {
+    const classes = teachers.find((t) => t.id === id)?.assignedModules || [];
+    const effect = classes.length ? ` These classes will have no teacher: ${classes.map((c) => c.code).join(", ")}.` : "";
+    if (!window.confirm(`Remove teacher "${name}"?${effect}`)) return;
     const toastId = toast.loading("Removing teacher from campus roster...");
     try {
       const res = await teacherAPI.delete(id);

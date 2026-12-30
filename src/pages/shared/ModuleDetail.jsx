@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback, useMemo } from "react";
-import { useParams, useNavigate, Link } from "react-router-dom";
+import { useParams, useNavigate } from "react-router-dom";
+import AllowedLink from "@/components/shared/AllowedLink";
 import {
   BookOpen,
   Users,
@@ -314,27 +315,27 @@ export default function ModuleDetail() {
 
         {isTeacher && (
           <div className="flex flex-wrap items-center gap-2">
-            <Link
+            <AllowedLink
               to={`/teacher/attendance?moduleId=${encodeURIComponent(moduleData.id)}`}
               className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-primary px-3.5 text-xs font-bold text-primary-foreground hover:bg-primary/90 shadow-xs"
             >
               <ClipboardCheck className="h-3.5 w-3.5" />
               Mark Attendance
-            </Link>
-            <Link
+            </AllowedLink>
+            <AllowedLink
               to={`/teacher/enter-marks?moduleId=${encodeURIComponent(moduleData.id)}`}
               className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-border bg-card px-3.5 text-xs font-bold text-foreground hover:bg-muted shadow-xs"
             >
               <FileEdit className="h-3.5 w-3.5" />
               Enter Marks
-            </Link>
-            <Link
+            </AllowedLink>
+            <AllowedLink
               to="/teacher/student-register"
               className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-border bg-card px-3.5 text-xs font-bold text-foreground hover:bg-muted shadow-xs"
             >
               <UserPlus className="h-3.5 w-3.5" />
               Register Student
-            </Link>
+            </AllowedLink>
           </div>
         )}
       </div>
@@ -667,12 +668,12 @@ export default function ModuleDetail() {
                 No roll-call sessions recorded yet for {moduleData.code}.
               </p>
               {isTeacher && (
-                <Link
+                <AllowedLink
                   to={`/teacher/attendance?moduleId=${encodeURIComponent(moduleData.id)}`}
                   className="inline-flex text-xs font-bold text-primary hover:underline"
                 >
                   Record First Attendance Session
-                </Link>
+                </AllowedLink>
               )}
             </div>
           ) : (
@@ -730,7 +731,7 @@ export default function ModuleDetail() {
                   className="rounded-lg border border-border/70 bg-muted/20 p-3 space-y-1 text-xs"
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <Link
+                    <AllowedLink
                       to={
                         isTeacher
                           ? `/teacher/student-performance/${inv.studentId}`
@@ -739,7 +740,7 @@ export default function ModuleDetail() {
                       className="font-bold text-primary hover:underline truncate"
                     >
                       {inv.studentName || inv.studentId}
-                    </Link>
+                    </AllowedLink>
                     <span className="font-mono text-[10px] text-muted-foreground shrink-0">
                       {inv.date}
                     </span>

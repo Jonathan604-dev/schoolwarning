@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { BookOpen, Plus, Search, Award, Users, Edit, Trash2, X, Loader2, UserCheck } from "lucide-react";
 import { toast } from "sonner";
 import { moduleAPI, teacherAPI, departmentAPI } from "@/lib/api";
+import { percent } from "@/lib/results";
 
 const CLASS_LEVELS = [
   "Primary 1", "Primary 2", "Primary 3", "Primary 4", "Primary 5", "Primary 6",
@@ -25,7 +26,7 @@ export default function Modules() {
     name: "",
     department: "Mathematics & Sciences",
     level: "Senior 1",
-    semester: "Term 2 2026",
+    semester: "",
     teacherId: "",
   });
 
@@ -61,7 +62,7 @@ export default function Modules() {
       name: "",
       department: departments[0]?.name || "Mathematics & Sciences",
       level: "Senior 1",
-      semester: "Term 2 2026",
+      semester: "",
       teacherId: teachers[0]?.id || "",
     });
     setIsModalOpen(true);
@@ -74,7 +75,7 @@ export default function Modules() {
       name: m.name || "",
       department: m.department || "Mathematics & Sciences",
       level: m.level || "Senior 1",
-      semester: m.semester || "Term 2 2026",
+      semester: m.semester || "",
       teacherId: m.teacherId || m.createdBy || "",
     });
     setIsModalOpen(true);
@@ -112,6 +113,8 @@ export default function Modules() {
   };
 
   const handleDelete = async (m) => {
+    if (m.enrolled > 0 && !window.confirm(`${m.name} has ${m.enrolled} students. Delete it?`)) return;
+    if (!m.enrolled && !window.confirm(`Delete ${m.name}? It cannot be brought back.`)) return;
     try {
       const res = await moduleAPI.delete(m.id);
       if (res?.success) {
@@ -224,9 +227,9 @@ export default function Modules() {
                     <td className="px-4 py-3 text-center text-xs font-bold text-foreground">
                       <span className="inline-flex items-center gap-1"><Users className="h-3 w-3 text-muted-foreground" /> {m.enrolled || 0}</span>
                     </td>
-                    <td className="px-4 py-3 text-center text-xs font-bold">{m.avgAttendance ?? 100}%</td>
+                    <td className="px-4 py-3 text-center text-xs font-bold">{percent(m.avgAttendance)}</td>
                     <td className="px-4 py-3 text-center text-xs font-bold">
-                      <span className="inline-flex items-center gap-1"><Award className="h-3.5 w-3.5 text-amber-500" /> {m.avgGrade ?? 0}%</span>
+                      <span className="inline-flex items-center gap-1"><Award className="h-3.5 w-3.5 text-amber-500" /> {percent(m.avgGrade)}</span>
                     </td>
                     <td className="px-4 py-3 text-right">
                       <div className="flex items-center justify-end gap-1.5">

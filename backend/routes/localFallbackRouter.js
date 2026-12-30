@@ -3,9 +3,10 @@ import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
 import fs from "fs";
 import path from "path";
-import { protect, authorize } from "../middleware/auth.js";
+import { protect, authorize, setRequestGate } from "../middleware/auth.js";
 import { enrollmentLimiter, loginLimiter } from "../middleware/rateLimit.js";
 import { calculateStudentRisk } from "../services/riskAnalysisService.js";
+import { isAiConfigured } from "../services/aiService.js";
 import { isEmailConfigured, sendParentIssueEmail } from "../services/emailService.js";
 import { isSmsConfigured, normalizePhone, sendSms } from "../services/smsService.js";
 import { createNotificationWorker, isQuietTime, trimNotificationLogs } from "../services/notificationQueue.js";
@@ -15,7 +16,11 @@ import { currentTerm, isInTerm, sortedTerms, termLabel, termOf, validateTerm } f
 import { allStudents, decisionThisYear, levelInTerm, moveStudents, nextClasses, studentsInClass, undoMove } from "../utils/promotion.js";
 import { supportOutlook } from "../utils/support.js";
 import { registerParentPortal } from "./localParentPortal.js";
-import { DEFAULT_SYSTEM_SETTINGS, DEFAULT_ROLES_MATRIX } from "./settingsRoutes.js";
+import { cleanSettings, DEFAULT_SYSTEM_SETTINGS } from "./settingsRoutes.js";
+import {
+  ACCESS_ALL_CLASSES, cleanMatrix, cleanUserPermissions, DEFAULT_ROLES_MATRIX, effectivePermissions,
+  PERMISSION_CATALOG, permissionsForRole, upgradeSavedData,
+} from "../utils/permissions.js";
 
 // Swapped for the PostgreSQL store by server.js when DATABASE_URL is set.
 let store = createFileStore(path.join(process.cwd(), ".local-db.json"));
@@ -26,22 +31,88 @@ const SERVER_BOOT_TIME = Date.now();
 const DEFAULT_CONTACT_INFO = {
   address: "G.S NYAGATARE, Nyagatare II Village, Nyagatare Cell, Nyagatare Sector, Nyagatare District, Eastern Province, Rwanda",
   phone: "+250 788 100 100",
-  email: "info@gsnyagatare.rw",
-  website: "https://gsnyagatare.rw",
+  email: "",
+  website: "",
   officeHours: "School Office Hours: Mon – Fri • 07:30 – 17:00 CAT",
 };
 
-function defaultPermsForRole(role) {
-  const found = DEFAULT_ROLES_MATRIX.find((r) => r.role === String(role || "").toUpperCase());
-  return found ? [...found.permissions] : [];
-}
+const settingsOf = (db) => ({ ...DEFAULT_SYSTEM_SETTINGS, ...(db.systemSettings || {}) });
+
+/** Average of the recorded values, or null when nothing is recorded (never 0). */
+const averageOf = (list, digits = 1) =>
+  list.length ? Number((list.reduce((sum, v) => sum + Number(v || 0), 0) / list.length).toFixed(digits)) : null;
+const averageAttendance = (students, digits) =>
+  averageOf(students.filter((s) => s.attendanceRecorded !== false).map((s) => s.attendance), digits);
+const averageMarks = (students, digits) =>
+  averageOf(students.filter((s) => s.marksRecorded !== false).map((s) => s.avgGrade), digits);
+const attendanceText = (s) => (s.attendanceRecorded === false ? "not recorded yet" : `${s.attendance}%`);
+const marksText = (s) => (s.marksRecorded === false ? "not recorded yet" : `${s.avgGrade}%`);
+
+/** A class with its teacher, size and averages. */
+const moduleSummary = (db, m) => {
+  const enrolledStudents = db.students.filter((s) => isEnrolledIn(db, s, m.id)).map((s) => studentInModule(db, s, m));
+  const assignedTeacher = db.users.find((u) => u.id === (m.teacherId || m.createdBy));
+  return {
+    ...m,
+    teacherId: assignedTeacher?.id || m.teacherId || m.createdBy || null,
+    teacherName: assignedTeacher?.name || m.teacherName || "Unassigned",
+    enrolled: enrolledStudents.length,
+    avgAttendance: averageAttendance(enrolledStudents),
+    avgGrade: averageMarks(enrolledStudents),
+    atRisk: enrolledStudents.filter((s) => s.riskLevel === "High").length,
+  };
+};
+
+/** Route guard: the person's role and account must both allow this. */
+const can = (key) => (req, res, next) => {
+  const db = readDb();
+  if (effectivePermissions(db, db.users.find((u) => u.id === req.user.id)).includes(key)) return next();
+  const label = PERMISSION_CATALOG.find((p) => p.key === key)?.label || key;
+  return res.status(403).json({ success: false, message: `The System Administrator has turned this off for you: ${label}.` });
+};
+const mayMessageParents = (db, req) =>
+  effectivePermissions(db, db.users.find((u) => u.id === req.user.id)).includes("TRIGGER_PARENT_SMS");
+
+const MAINTENANCE_MESSAGE = "The system is closed for maintenance. Please try again later.";
+const closedToPublic = (_req, res, next) =>
+  settingsOf(readDb()).maintenanceMode ? res.status(503).json({ success: false, message: MAINTENANCE_MESSAGE, code: "MAINTENANCE" }) : next();
+const isClosedFor = (db, role) => settingsOf(db).maintenanceMode && !["SUPER_ADMIN", "CAMPUS_ADMIN"].includes(role);
+
+/** The account details the website needs, never the password. */
+const sessionUser = (db, user) => ({
+  id: user.id,
+  name: user.name,
+  email: user.email,
+  role: user.role,
+  campus: user.campus,
+  department: user.department,
+  phone: user.phone || "",
+  avatar: user.avatar_url || null,
+  bio: user.bio || "",
+  qualification: user.qualification || "",
+  status: user.status || "active",
+  permissions: effectivePermissions(db, user),
+  isFirstLogin: Boolean(user.is_first_login) && settingsOf(db).requireFirstLoginReset,
+  createdAt: user.created_at || null,
+  sessionMinutes: settingsOf(db).sessionTimeoutMinutes,
+  minPasswordLength: settingsOf(db).minPasswordLength,
+});
+
+/** Phone numbers in log text keep only their last three digits when the setting is on. */
+const logsForDisplay = (db, logs) =>
+  settingsOf(db).maskParentPhones
+    ? logs.map((l) => ({
+        ...l,
+        action: String(l.action || "").replace(/(?:\+?250|0)[\s-]?7[\d\s-]{7,10}\d/g, (m) => `*** *** ${m.replace(/\D/g, "").slice(-3)}`),
+      }))
+    : logs;
 
 function hasExtraAccess(db, reqUser) {
   if (!reqUser) return false;
   if (reqUser.role !== "TEACHER") return true;
   const fullUser = db.users.find((u) => u.id === reqUser.id);
   const perms = fullUser?.permissions || [];
-  return perms.includes("ACCESS_ALL_CLASSES");
+  return perms.includes(ACCESS_ALL_CLASSES);
 }
 
 function getAssignedModuleIds(db, reqUser) {
@@ -127,6 +198,7 @@ function collectParentContacts(student = {}, parentRecord = null) {
 
 // Kinyarwanda SMS texts. Keep them short: long messages are billed as several SMS.
 const RW_SMS = {
+  contact: (name) => `G.S NYAGATARE: Turabasaba kuvugana n'ishuri ku bijyanye n'umwana wanyu ${name}.`,
   absence: (name, date) =>
     `G.S NYAGATARE: Turabamenyesha ko umwana wanyu ${name} atageze ku ishuri ku wa ${date}. Mwatumenyesha impamvu.`,
   summons: (name, date, days) =>
@@ -139,8 +211,9 @@ const RW_SMS = {
 
 // These were published in the source code, so nobody may use them again.
 const PUBLIC_PASSWORDS = ["Admin@123", "Teach@123"];
-const passwordProblem = (password) => {
-  if (String(password || "").length < 6) return "The password must be at least 6 characters.";
+const passwordProblem = (db, password) => {
+  const min = settingsOf(db).minPasswordLength;
+  if (String(password || "").length < min) return `The password must be at least ${min} characters.`;
   if (PUBLIC_PASSWORDS.includes(String(password))) return "This password is public. Please choose another one.";
   return null;
 };
@@ -154,6 +227,18 @@ const contactProblem = (input = {}, current = {}) => {
   const badEmail = changed(["email", "fatherEmail", "motherEmail", "parentEmail"])
     .flatMap((v) => v.split(/[,;]/)).map((v) => v.trim()).find((v) => v && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v));
   return badEmail ? `"${badEmail}" is not an email address.` : null;
+};
+
+/** A removed teacher leaves their classes without a teacher, ready for the next one. */
+const releaseClasses = (db, teacherId) => {
+  for (const m of db.modules) {
+    if (m.teacherId !== teacherId && m.createdBy !== teacherId) continue;
+    if (m.teacherId === teacherId || !m.teacherId) {
+      m.teacherId = null;
+      m.teacherName = "Unassigned";
+    }
+    if (m.createdBy === teacherId) m.createdBy = null;
+  }
 };
 
 let notificationWorker = null;
@@ -181,7 +266,7 @@ async function dispatchParentIssueAlerts(
   }
 ) {
   const nothing = { phones: [], emails: [], smsDispatched: false, emailDispatched: false };
-  const cfg = { ...DEFAULT_SYSTEM_SETTINGS, ...(db.systemSettings || {}) };
+  const cfg = settingsOf(db);
   const linkedParent =
     parentRecord ||
     (db.parents || []).find((p) => p.id === student?.parentId || (student?.id && p.studentId === student.id)) ||
@@ -200,7 +285,7 @@ async function dispatchParentIssueAlerts(
   const phones = Array.from(new Set(contacts.phones.map(normalizePhone).filter(Boolean)));
   const { emails } = contacts;
   const studentName = student?.name || linkedParent?.studentName || "Learner";
-  const language = linkedParent?.preferredLanguage || "RW";
+  const language = linkedParent?.preferredLanguage || cfg.defaultSmsLanguage;
   let smsText = message;
   if (messageRw && language === "RW") smsText = messageRw;
   else if (messageRw && language === "EN_RW") smsText = `${messageRw}\n${message}`;
@@ -449,8 +534,12 @@ function studentInModule(db, stu, mod) {
   };
 }
 
-function signToken(payload) {
-  return jwt.sign(payload, getSecret(), { expiresIn: "30d" });
+function signToken(db, user) {
+  const { id, name, email, role, campus, department } = user;
+  // The website renews the token while someone is working. The extra minutes cover a slow connection.
+  return jwt.sign({ id, name, email, role, campus, department }, getSecret(), {
+    expiresIn: (settingsOf(db).sessionTimeoutMinutes + 5) * 60,
+  });
 }
 
 function createInitialDb() {
@@ -471,7 +560,7 @@ function createInitialDb() {
         phone: "+250 788 000 001",
         avatar_url: null,
         status: "active",
-        permissions: defaultPermsForRole("SUPER_ADMIN"),
+        permissions: permissionsForRole("SUPER_ADMIN"),
         is_first_login: false,
         created_at: new Date().toISOString(),
       },
@@ -486,7 +575,7 @@ function createInitialDb() {
         phone: "+250 788 111 111",
         avatar_url: null,
         status: "active",
-        permissions: defaultPermsForRole("CAMPUS_ADMIN"),
+        permissions: permissionsForRole("CAMPUS_ADMIN"),
         is_first_login: false,
         created_at: new Date().toISOString(),
       },
@@ -501,7 +590,7 @@ function createInitialDb() {
         phone: "+250 788 111 112",
         avatar_url: null,
         status: "active",
-        permissions: defaultPermsForRole("CAMPUS_ADMIN"),
+        permissions: permissionsForRole("CAMPUS_ADMIN"),
         is_first_login: false,
         created_at: new Date().toISOString(),
       },
@@ -516,7 +605,7 @@ function createInitialDb() {
         phone: "+250 788 444 444",
         avatar_url: null,
         status: "active",
-        permissions: defaultPermsForRole("TEACHER"),
+        permissions: permissionsForRole("TEACHER"),
         is_first_login: false,
         created_at: new Date().toISOString(),
       },
@@ -531,7 +620,7 @@ function createInitialDb() {
         phone: "+250 788 444 555",
         avatar_url: null,
         status: "active",
-        permissions: defaultPermsForRole("TEACHER"),
+        permissions: permissionsForRole("TEACHER"),
         is_first_login: false,
         created_at: new Date().toISOString(),
       },
@@ -962,12 +1051,9 @@ function readDb() {
     // A damaged file must stop the request, not be replaced with demo data.
     const parsed = JSON.parse(text);
     let changed = false;
-    if (!parsed.systemSettings) {
-      parsed.systemSettings = { ...DEFAULT_SYSTEM_SETTINGS };
-      changed = true;
-    }
-    if (!Array.isArray(parsed.rolesMatrix)) {
-      parsed.rolesMatrix = DEFAULT_ROLES_MATRIX;
+    if (upgradeSavedData(parsed)) {
+      // Drop settings that never did anything. Messages went out in Kinyarwanda, so keep that.
+      parsed.systemSettings = { ...DEFAULT_SYSTEM_SETTINGS, ...cleanSettings({ ...parsed.systemSettings, defaultSmsLanguage: "RW" }) };
       changed = true;
     }
     if (!Array.isArray(parsed.auditLogs)) {
@@ -1007,8 +1093,8 @@ function readDb() {
           u.status = "active";
           changed = true;
         }
-        if (!Array.isArray(u.permissions) || u.permissions.length === 0) {
-          u.permissions = defaultPermsForRole(u.role);
+        if (!Array.isArray(u.permissions) && u.role !== "PARENT") {
+          u.permissions = permissionsForRole(u.role);
           changed = true;
         }
       });
@@ -1083,7 +1169,7 @@ function emitChange(req, type, payload = {}) {
 const newParentRecord = (student, name) => ({
   id: `par-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
   name: name || "Parent / Guardian", phone: "", email: "", relationship: "Parent", residence: "Nyagatare Sector",
-  preferredLanguage: "RW", smsConsent: true, studentId: student.id, studentName: student.name,
+  smsConsent: true, studentId: student.id, studentName: student.name,
   engagementStatus: "Registered", smsSentCount: 0, lastContacted: null, feedback: [],
 });
 
@@ -1174,9 +1260,13 @@ export function createLocalFallbackRouter({ io = null } = {}) {
     next();
   });
 
+  setRequestGate((req) =>
+    isClosedFor(readDb(), req.user.role) ? { status: 503, message: MAINTENANCE_MESSAGE, code: "MAINTENANCE" } : null
+  );
+
   notificationWorker = createNotificationWorker({
     update: updateDb,
-    getConfig: (db) => ({ ...DEFAULT_SYSTEM_SETTINGS, ...(db.systemSettings || {}) }),
+    getConfig: (db) => (settingsOf(db)),
     onChange: () => io?.emit("db_change", { type: "parent_change" }),
   });
   notificationWorker.start();
@@ -1222,6 +1312,9 @@ export function createLocalFallbackRouter({ io = null } = {}) {
         message: "Account deactivated. Please contact the System Administrator.",
       });
     }
+    if (isClosedFor(db, user.role)) {
+      return res.status(503).json({ success: false, message: MAINTENANCE_MESSAGE, code: "MAINTENANCE" });
+    }
     appendAuditLog(db, {
       user: user.name,
       role: user.role,
@@ -1231,27 +1324,19 @@ export function createLocalFallbackRouter({ io = null } = {}) {
       ipAddress: req.ip || "127.0.0.1",
     });
     writeDb(db);
-    const payload = {
-      id: user.id,
-      name: user.name,
-      email: user.email,
-      role: user.role,
-      campus: user.campus,
-      department: user.department,
-    };
     return res.status(200).json({
       success: true,
       message: "Login successful",
-      token: signToken(payload),
-      user: {
-        ...payload,
-        phone: user.phone,
-        avatar: user.avatar_url,
-        status: user.status || "active",
-        permissions: user.permissions || defaultPermsForRole(user.role),
-        isFirstLogin: user.is_first_login,
-      },
+      token: signToken(db, user),
+      user: sessionUser(db, user),
     });
+  });
+
+  // Keeps a person signed in while they are working.
+  router.post("/auth/refresh", protect, (req, res) => {
+    const db = readDb();
+    const user = db.users.find((u) => u.id === req.user.id);
+    return res.status(200).json({ success: true, token: signToken(db, user), user: sessionUser(db, user) });
   });
 
   router.post("/auth/logout", protect, (req, res) => {
@@ -1274,22 +1359,7 @@ export function createLocalFallbackRouter({ io = null } = {}) {
     if (!user) return res.status(404).json({ success: false, message: "User profile not found." });
     return res.status(200).json({
       success: true,
-      user: {
-        id: user.id,
-        name: user.name,
-        email: user.email,
-        role: user.role,
-        campus: user.campus,
-        department: user.department,
-        phone: user.phone || "",
-        avatar: user.avatar_url || null,
-        bio: user.bio || "",
-        qualification: user.qualification || "",
-        status: user.status || "active",
-        permissions: user.permissions || defaultPermsForRole(user.role),
-        isFirstLogin: user.is_first_login,
-        createdAt: user.created_at || null,
-      },
+      user: sessionUser(db, user),
     });
   });
 
@@ -1357,29 +1427,14 @@ export function createLocalFallbackRouter({ io = null } = {}) {
     return res.status(200).json({
       success: true,
       message: "Profile updated successfully.",
-      user: {
-        id: user.id,
-        name: user.name,
-        email: user.email,
-        role: user.role,
-        campus: user.campus,
-        department: user.department,
-        phone: user.phone || "",
-        avatar: user.avatar_url || null,
-        bio: user.bio || "",
-        qualification: user.qualification || "",
-        status: user.status || "active",
-        permissions: user.permissions || defaultPermsForRole(user.role),
-        isFirstLogin: user.is_first_login,
-        createdAt: user.created_at || null,
-      },
+      user: sessionUser(db, user),
     });
   });
 
   router.put("/auth/change-password", protect, async (req, res) => {
     const { currentPassword, newPassword } = req.body || {};
-    if (passwordProblem(newPassword)) return res.status(400).json({ success: false, message: passwordProblem(newPassword) });
     const db = readDb();
+    if (passwordProblem(db, newPassword)) return res.status(400).json({ success: false, message: passwordProblem(db, newPassword) });
     const user = db.users.find((u) => u.id === req.user.id);
     if (!user) return res.status(404).json({ success: false, message: "User not found." });
 
@@ -1415,14 +1470,7 @@ export function createLocalFallbackRouter({ io = null } = {}) {
     const parents = db.parents || [];
     const modules = db.modules || [];
     const recordedAttStudents = students.filter((s) => s.attendanceRecorded !== false);
-    const attendanceRate = recordedAttStudents.length
-      ? Number(
-          (
-            recordedAttStudents.reduce((acc, s) => acc + Number(s.attendance || 0), 0) /
-            recordedAttStudents.length
-          ).toFixed(1)
-        )
-      : null;
+    const attendanceRate = averageAttendance(students);
 
     const payload = {
       success: true,
@@ -1460,16 +1508,13 @@ export function createLocalFallbackRouter({ io = null } = {}) {
     const atRiskStudents = high + med;
     const atRiskPct = totalStudents ? Math.round((atRiskStudents / totalStudents) * 100) : 0;
 
-    const gradedStudents = students.filter((s) => s.marksRecorded !== false);
-    const avgGrade = gradedStudents.length
-      ? Number((gradedStudents.reduce((a, s) => a + Number(s.avgGrade || 0), 0) / gradedStudents.length).toFixed(1))
-      : 0;
+    const avgGrade = averageMarks(students);
     const activeUsers = users.filter((u) => (u.status || "active") === "active").length;
     const deactivatedUsers = users.filter((u) => (u.status || "active") !== "active").length;
     const schoolAdminsCount = users.filter((u) => u.role === "CAMPUS_ADMIN").length;
     const teachersCount = users.filter((u) => u.role === "TEACHER").length;
     const sysAdminsCount = users.filter((u) => u.role === "SUPER_ADMIN").length;
-    const cfg = { ...DEFAULT_SYSTEM_SETTINGS, ...(db.systemSettings || {}) };
+    const cfg = settingsOf(db);
     const attendanceLimit = Number(cfg.attendanceLimit || 80);
 
     // Real Attendance Trend (Present % vs Absent %) from saved sessions + attendanceRecords
@@ -1611,11 +1656,17 @@ export function createLocalFallbackRouter({ io = null } = {}) {
         totalClasses: modules.length,
         atRiskStudents,
         atRiskPct,
+        highRiskStudents: high,
+        mediumRiskStudents: med,
+        studentsWithData: students.filter((s) => s.attendanceRecorded !== false || s.marksRecorded !== false).length,
+        risksCheckedAt: db.risksCheckedAt || null,
+        passMark: passMarkOf(db),
+        aiReady: isAiConfigured(),
         totalModules: modules.length,
         totalAuditEvents: (db.auditLogs || []).length,
         securityWarnings: (db.auditLogs || []).filter((l) => l.severity === "warning").length,
         systemUptimeSeconds: Math.floor((Date.now() - SERVER_BOOT_TIME) / 1000),
-        databaseMode: "Local Persistent Store",
+        databaseMode: store.kind === "postgres" ? "PostgreSQL database" : "Local file",
         smsGatewayStatus: !isSmsConfigured() ? "Not configured" : cfg.smsEnabled ? "Connected" : "Disabled",
         emailGatewayStatus: !isEmailConfigured() ? "Not configured" : cfg.emailEnabled ? "Connected" : "Disabled",
         securityStatus: cfg.maintenanceMode ? "Maintenance" : "Protected",
@@ -1635,7 +1686,7 @@ export function createLocalFallbackRouter({ io = null } = {}) {
       attendanceBars,
       recentAbsences: lowAttFallbackAbsences,
       campusAvgMarks: (db.campuses || []).map((c) => ({ campus: c.name, code: c.code, avg: avgGrade })),
-      recentActivity: (db.auditLogs || []).slice(0, 15),
+      recentActivity: logsForDisplay(db, (db.auditLogs || []).slice(0, 15)),
       enrollmentTrend: systemOverview.map((m) => ({
         month: m.month,
         students: m.students,
@@ -1659,23 +1710,13 @@ export function createLocalFallbackRouter({ io = null } = {}) {
     const teachers = (db.users || []).filter((u) => u.role === "TEACHER");
     const parents = db.parents || [];
     const modules = db.modules || [];
-    const cfg = { ...DEFAULT_SYSTEM_SETTINGS, ...(db.systemSettings || {}) };
+    const cfg = settingsOf(db);
     const attendanceLimit = Number(cfg.attendanceLimit || 80);
     const gpaWarningLimit = Number(cfg.gpaWarningLimit || 60);
 
     const total = students.length;
-    const recordedAttList = students.filter((s) => s.attendanceRecorded !== false);
-    const recordedGradeList = students.filter((s) => s.marksRecorded !== false);
-    const avgAtt = recordedAttList.length
-      ? Number(
-          (recordedAttList.reduce((a, s) => a + Number(s.attendance || 0), 0) / recordedAttList.length).toFixed(1)
-        )
-      : 0;
-    const avgGrd = recordedGradeList.length
-      ? Number(
-          (recordedGradeList.reduce((a, s) => a + Number(s.avgGrade || 0), 0) / recordedGradeList.length).toFixed(1)
-        )
-      : 0;
+    const avgAtt = averageAttendance(students);
+    const avgGrd = averageMarks(students);
 
     const highRiskCount = students.filter((s) => s.riskLevel === "High").length;
     const mediumRiskCount = students.filter((s) => s.riskLevel === "Medium").length;
@@ -1745,8 +1786,8 @@ export function createLocalFallbackRouter({ io = null } = {}) {
 
     const performanceByLevel = Array.from(levelMap.values()).map((e) => ({
       label: e.label,
-      avgGrade: e.graded ? Math.round(e.totalGrade / e.graded) : 0,
-      avgAttendance: e.attended ? Math.round(e.totalAtt / e.attended) : 0,
+      avgGrade: e.graded ? Math.round(e.totalGrade / e.graded) : null,
+      avgAttendance: e.attended ? Math.round(e.totalAtt / e.attended) : null,
       students: e.count,
     }));
 
@@ -1754,17 +1795,11 @@ export function createLocalFallbackRouter({ io = null } = {}) {
       const modStudents = students.filter(
         (s) => s.moduleId === m.id || (Array.isArray(s.enrolledModuleIds) && s.enrolledModuleIds.includes(m.id))
       );
-      const avgG = modStudents.length
-        ? Math.round(modStudents.reduce((a, s) => a + Number(s.avgGrade || 0), 0) / modStudents.length)
-        : 0;
-      const avgA = modStudents.length
-        ? Math.round(modStudents.reduce((a, s) => a + Number(s.attendance || 0), 0) / modStudents.length)
-        : 0;
       return {
         label: m.code,
         fullName: m.name,
-        avgGrade: avgG,
-        avgAttendance: avgA,
+        avgGrade: averageMarks(modStudents, 0),
+        avgAttendance: averageAttendance(modStudents, 0),
         students: modStudents.length,
       };
     });
@@ -1803,8 +1838,8 @@ export function createLocalFallbackRouter({ io = null } = {}) {
           regNo: s.regNo || s.id,
           name: s.name,
           classLabel: mod ? `${mod.level || ""} • ${mod.code}`.trim() : s.level || "—",
-          attendance: Number(s.attendance || 0),
-          avgGrade: Number(s.avgGrade || 0),
+          attendance: s.attendanceRecorded === false ? null : Number(s.attendance || 0),
+          avgGrade: s.marksRecorded === false ? null : Number(s.avgGrade || 0),
           riskLevel: s.riskLevel || "Low",
           warningReviewed: Boolean(s.warningReviewed),
           reason:
@@ -1842,7 +1877,7 @@ export function createLocalFallbackRouter({ io = null } = {}) {
             totalParents: parents.length,
             smsSentTotal,
             responsiveParents,
-            engagementRate: parents.length ? Math.round((responsiveParents / parents.length) * 100) : 0,
+            engagementRate: parents.length ? Math.round((responsiveParents / parents.length) * 100) : null,
           },
         },
         riskDistribution: [
@@ -1859,12 +1894,8 @@ export function createLocalFallbackRouter({ io = null } = {}) {
             department: d.name,
             total: ds.length,
             highRisk: ds.filter((s) => s.riskLevel === "High").length,
-            avgAttendance: ds.length
-              ? Number((ds.reduce((a, s) => a + Number(s.attendance || 0), 0) / ds.length).toFixed(1))
-              : 0,
-            avgGrade: ds.length
-              ? Number((ds.reduce((a, s) => a + Number(s.avgGrade || 0), 0) / ds.length).toFixed(1))
-              : 0,
+            avgAttendance: averageAttendance(ds),
+            avgGrade: averageMarks(ds),
           };
         }),
         retentionMonthlyTrend: db.retentionMonthlyTrend,
@@ -1876,7 +1907,7 @@ export function createLocalFallbackRouter({ io = null } = {}) {
             id: s.id,
             studentName: s.name,
             reason:
-              Number(s.attendance || 0) < attendanceLimit
+              s.attendanceRecorded !== false && Number(s.attendance || 0) < attendanceLimit
                 ? `Attendance at ${s.attendance}%`
                 : `Average grade at ${s.avgGrade}%`,
             risk: s.riskLevel,
@@ -1898,7 +1929,7 @@ export function createLocalFallbackRouter({ io = null } = {}) {
     }
 
     const db = readDb();
-    const cfg = { ...DEFAULT_SYSTEM_SETTINGS, ...(db.systemSettings || {}) };
+    const cfg = settingsOf(db);
     const attendanceLimit = Number(cfg.attendanceLimit || 80);
     const gpaWarningLimit = Number(cfg.gpaWarningLimit || 60);
 
@@ -1907,14 +1938,7 @@ export function createLocalFallbackRouter({ io = null } = {}) {
     const teacherStudents = db.students.filter((s) => canTeacherAccessStudent(db, req.user, s.id));
 
     const studentsCount = teacherStudents.length;
-    const attendedStudents = teacherStudents.filter((s) => s.attendanceRecorded !== false);
-    const avgAttendance = attendedStudents.length
-      ? Number(
-        (
-          attendedStudents.reduce((acc, s) => acc + Number(s.attendance || 0), 0) / attendedStudents.length
-        ).toFixed(1)
-      )
-      : 0;
+    const avgAttendance = averageAttendance(teacherStudents);
 
     // Real Attendance Overview series from actual saved attendance registers + sessions
     const now = Date.now();
@@ -1985,7 +2009,7 @@ export function createLocalFallbackRouter({ io = null } = {}) {
       if (s.marksRecorded !== false && Number(s.avgGrade || 0) < gpaWarningLimit) {
         return `Low performance (${s.avgGrade}%)`;
       }
-      return `Att ${s.attendance}% • Avg ${s.avgGrade}%`;
+      return `Attendance ${attendanceText(s)} • Marks ${marksText(s)}`;
     };
 
     const flaggedStudents = teacherStudents
@@ -2009,8 +2033,8 @@ export function createLocalFallbackRouter({ io = null } = {}) {
           level: s.level || "Senior 1",
           courseCode: mod?.code || "",
           riskLevel: s.riskLevel || "Medium",
-          attendance: Number(s.attendance || 0),
-          avgGrade: Number(s.avgGrade || 0),
+          attendance: s.attendanceRecorded === false ? null : Number(s.attendance || 0),
+          avgGrade: s.marksRecorded === false ? null : Number(s.avgGrade || 0),
           missedDays: Number(s.missedDays || 0),
           reason: getReason(s),
           warningReviewed: Boolean(s.warningReviewed),
@@ -2032,8 +2056,8 @@ export function createLocalFallbackRouter({ io = null } = {}) {
         regNo: s.regNo,
         level: s.level || "Senior 1",
         courseCode: mod?.code || "",
-        attendance: Number(s.attendance || 0),
-        avgGrade: avg,
+        attendance: s.attendanceRecorded === false ? null : Number(s.attendance || 0),
+        avgGrade: s.marksRecorded === false ? null : avg,
         riskLevel: s.riskLevel || "Low",
         status,
       };
@@ -2121,7 +2145,7 @@ export function createLocalFallbackRouter({ io = null } = {}) {
       .map(({ password_hash: _ph, ...u }) => ({
         ...u,
         status: u.status || "active",
-        permissions: u.permissions || defaultPermsForRole(u.role),
+        permissions: u.permissions || [],
         isFirstLogin: u.is_first_login,
         createdAt: u.created_at?.slice(0, 10),
       }));
@@ -2133,7 +2157,7 @@ export function createLocalFallbackRouter({ io = null } = {}) {
     if (!name || !email) {
       return res.status(400).json({ success: false, message: "Name and email are required." });
     }
-    if (passwordProblem(password)) return res.status(400).json({ success: false, message: passwordProblem(password) });
+    if (passwordProblem(db, password)) return res.status(400).json({ success: false, message: passwordProblem(db, password) });
     if (db.users.some((u) => u.email.toLowerCase() === String(email).trim().toLowerCase())) {
       return res.status(400).json({ success: false, message: "An account with this email already exists." });
     }
@@ -2149,7 +2173,7 @@ export function createLocalFallbackRouter({ io = null } = {}) {
       department: department || (normalizedRole === "TEACHER" ? "Mathematics & Sciences" : null),
       phone: phone || "+250 788 000 000",
       status: status || "active",
-      permissions: Array.isArray(permissions) ? permissions : defaultPermsForRole(normalizedRole),
+      permissions: Array.isArray(permissions) ? cleanUserPermissions(normalizedRole, permissions) : permissionsForRole(normalizedRole),
       is_first_login: true,
       created_at: new Date().toISOString(),
     };
@@ -2175,6 +2199,7 @@ export function createLocalFallbackRouter({ io = null } = {}) {
     if (email && db.users.some((u) => u.id !== user.id && u.email.toLowerCase() === String(email).trim().toLowerCase())) {
       return res.status(400).json({ success: false, message: "Another user already uses that email." });
     }
+    const oldRole = user.role;
     if (name !== undefined) user.name = name;
     if (email !== undefined) user.email = String(email).trim().toLowerCase();
     if (phone !== undefined) user.phone = phone;
@@ -2182,7 +2207,8 @@ export function createLocalFallbackRouter({ io = null } = {}) {
     if (department !== undefined) user.department = department;
     if (role !== undefined) user.role = String(role).toUpperCase();
     if (status !== undefined) user.status = status;
-    if (Array.isArray(permissions)) user.permissions = permissions;
+    if (Array.isArray(permissions)) user.permissions = cleanUserPermissions(user.role, permissions);
+    else if (role !== undefined && user.role !== oldRole) user.permissions = permissionsForRole(user.role);
     appendAuditLog(db, {
       user: req.user?.name || "Super Administrator",
       role: req.user?.role || "SUPER_ADMIN",
@@ -2226,6 +2252,7 @@ export function createLocalFallbackRouter({ io = null } = {}) {
       return res.status(400).json({ success: false, message: "You cannot delete your own System Administrator account." });
     }
     db.users = db.users.filter((u) => u.id !== req.params.id);
+    releaseClasses(db, target.id);
     appendAuditLog(db, {
       user: req.user?.name || "Super Administrator",
       role: req.user?.role || "SUPER_ADMIN",
@@ -2242,7 +2269,7 @@ export function createLocalFallbackRouter({ io = null } = {}) {
     const db = readDb();
     const user = db.users.find((u) => u.id === req.params.id);
     if (!user) return res.status(404).json({ success: false, message: "User not found." });
-    if (passwordProblem(req.body?.password)) return res.status(400).json({ success: false, message: passwordProblem(req.body?.password) });
+    if (passwordProblem(db, req.body?.password)) return res.status(400).json({ success: false, message: passwordProblem(db, req.body?.password) });
     user.password_hash = await bcrypt.hash(String(req.body.password), 10);
     user.is_first_login = true;
     appendAuditLog(db, {
@@ -2262,18 +2289,23 @@ export function createLocalFallbackRouter({ io = null } = {}) {
     const db = readDb();
     return res.status(200).json({
       success: true,
-      settings: { ...DEFAULT_SYSTEM_SETTINGS, ...(db.systemSettings || {}) },
-      rolesMatrix: Array.isArray(db.rolesMatrix) ? db.rolesMatrix : DEFAULT_ROLES_MATRIX,
+      settings: settingsOf(db),
+      rolesMatrix: cleanMatrix(db.rolesMatrix),
+      permissionCatalog: PERMISSION_CATALOG,
+      delivery: { smsReady: isSmsConfigured(), smsSender: process.env.AT_SENDER_ID || "", emailReady: isEmailConfigured() },
     });
   });
-  router.put("/settings", protect, authorize("SUPER_ADMIN"), (req, res) => {
+  router.put("/settings", protect, authorize("SUPER_ADMIN"), async (req, res) => {
     const db = readDb();
     const { settings, rolesMatrix } = req.body || {};
     if (settings) {
-      db.systemSettings = { ...DEFAULT_SYSTEM_SETTINGS, ...(db.systemSettings || {}), ...settings };
+      const oldPassMark = passMarkOf(db);
+      db.systemSettings = { ...settingsOf(db), ...cleanSettings(settings) };
+      // The risk level depends on the pass mark.
+      if (passMarkOf(db) !== oldPassMark) await recalculateAllStudents(db, currentTerm(db));
     }
     if (Array.isArray(rolesMatrix)) {
-      db.rolesMatrix = rolesMatrix;
+      db.rolesMatrix = cleanMatrix(rolesMatrix);
     }
     appendAuditLog(db, {
       user: req.user?.name || "Super Administrator",
@@ -2305,20 +2337,16 @@ export function createLocalFallbackRouter({ io = null } = {}) {
     const email = String(req.body?.email || "").trim();
     if (!email.includes("@")) return res.status(400).json({ success: false, message: "Enter a valid email address." });
     if (!isEmailConfigured()) return res.status(422).json({ success: false, message: "Email provider is not configured." });
-    const result = await sendParentIssueEmail({ toEmails: [email], issueTitle: "Test message", issueDetails: "Test from the Early Warning System." });
+    const result = await sendParentIssueEmail({ toEmails: [email], issueTitle: "Test message", issueDetails: "Test from the Early Warning System.", replyTo: settingsOf(readDb()).emailReplyTo });
     if (!result.sent.length) return res.status(422).json({ success: false, message: result.error || "The email provider rejected the message." });
     return res.status(200).json({ success: true, message: `Test email accepted for ${email}.` });
   });
-  router.patch("/settings/thresholds", protect, authorize("CAMPUS_ADMIN", "SUPER_ADMIN"), async (req, res) => {
+  router.patch("/settings/thresholds", protect, authorize("CAMPUS_ADMIN", "SUPER_ADMIN"), can("MANAGE_SCHOOL_SETUP"), async (req, res) => {
     const db = readDb();
     const { attendanceLimit, gpaWarningLimit, repeatedAbsenceDays, autoWarningSms } = req.body || {};
     db.systemSettings = {
-      ...DEFAULT_SYSTEM_SETTINGS,
-      ...(db.systemSettings || {}),
-      ...(attendanceLimit !== undefined ? { attendanceLimit: Number(attendanceLimit) } : {}),
-      ...(gpaWarningLimit !== undefined ? { gpaWarningLimit: Number(gpaWarningLimit) } : {}),
-      ...(repeatedAbsenceDays !== undefined ? { repeatedAbsenceDays: Number(repeatedAbsenceDays) } : {}),
-      ...(autoWarningSms !== undefined ? { autoWarningSms: Boolean(autoWarningSms) } : {}),
+      ...settingsOf(db),
+      ...cleanSettings({ attendanceLimit, gpaWarningLimit, repeatedAbsenceDays, autoWarningSms }),
     };
     // The risk level depends on the pass mark.
     if (gpaWarningLimit !== undefined) await recalculateAllStudents(db, currentTerm(db));
@@ -2372,7 +2400,7 @@ export function createLocalFallbackRouter({ io = null } = {}) {
     parentsListCache.set(cacheKey, { ts: Date.now(), payload });
     return res.status(200).json({ ...payload, cached: false });
   });
-  router.post("/parents", protect, authorize("CAMPUS_ADMIN", "SUPER_ADMIN"), (req, res) => {
+  router.post("/parents", protect, authorize("CAMPUS_ADMIN", "SUPER_ADMIN"), can("MANAGE_PARENTS"), (req, res) => {
     const db = readDb();
     const { name, phone, email, relationship, residence, preferredLanguage, studentId } = req.body || {};
     if (!name || !phone) {
@@ -2388,7 +2416,7 @@ export function createLocalFallbackRouter({ io = null } = {}) {
       email: email || "",
       relationship: relationship || "Parent",
       residence: residence || "Nyagatare Sector",
-      preferredLanguage: preferredLanguage || "RW",
+      preferredLanguage: preferredLanguage || "",
       smsConsent: req.body.smsConsent !== false,
       studentId: student?.id || studentId || null,
       studentName: student?.name || req.body.studentName || "Unlinked",
@@ -2418,7 +2446,7 @@ export function createLocalFallbackRouter({ io = null } = {}) {
     return res.status(201).json({ success: true, parent });
   });
   /** Fill in parent contacts for many students at once. Only the given values change. */
-  router.post("/parents/import", protect, authorize("TEACHER", "CAMPUS_ADMIN", "SUPER_ADMIN"), (req, res) => {
+  router.post("/parents/import", protect, authorize("TEACHER", "CAMPUS_ADMIN", "SUPER_ADMIN"), can("MANAGE_PARENTS"), (req, res) => {
     const rows = Array.isArray(req.body?.rows) ? req.body.rows : [];
     if (!rows.length || rows.length > 5000) {
       return res.status(400).json({ success: false, message: "The file has no rows to import." });
@@ -2481,7 +2509,7 @@ export function createLocalFallbackRouter({ io = null } = {}) {
       message: `Saved contacts for ${saved} student(s).${errors.length ? ` ${errors.length} row(s) need correcting.` : ""}`,
     });
   });
-  router.put("/parents/:id", protect, authorize("CAMPUS_ADMIN", "SUPER_ADMIN"), (req, res) => {
+  router.put("/parents/:id", protect, authorize("CAMPUS_ADMIN", "SUPER_ADMIN"), can("MANAGE_PARENTS"), (req, res) => {
     const db = readDb();
     const parent = (db.parents || []).find((p) => p.id === req.params.id);
     if (!parent) return res.status(404).json({ success: false, message: "Parent/Guardian not found." });
@@ -2534,7 +2562,7 @@ export function createLocalFallbackRouter({ io = null } = {}) {
     emitChange(req, "parent_change", { id: parent.id });
     return res.status(200).json({ success: true, parent });
   });
-  router.delete("/parents/:id", protect, authorize("CAMPUS_ADMIN", "SUPER_ADMIN"), (req, res) => {
+  router.delete("/parents/:id", protect, authorize("CAMPUS_ADMIN", "SUPER_ADMIN"), can("MANAGE_PARENTS"), (req, res) => {
     const db = readDb();
     db.parents = (db.parents || []).filter((p) => p.id !== req.params.id);
     db.users = db.users.filter((u) => !(u.role === "PARENT" && u.parentId === req.params.id));
@@ -2542,7 +2570,7 @@ export function createLocalFallbackRouter({ io = null } = {}) {
     emitChange(req, "parent_change");
     return res.status(200).json({ success: true, message: "Parent/Guardian deleted." });
   });
-  router.post("/parents/:id/sms", protect, async (req, res) => {
+  router.post("/parents/:id/sms", protect, can("TRIGGER_PARENT_SMS"), async (req, res) => {
     const db = readDb();
     const parent = (db.parents || []).find((p) => p.id === req.params.id);
     if (!parent) return res.status(404).json({ success: false, message: "Parent/Guardian not found." });
@@ -2601,7 +2629,7 @@ export function createLocalFallbackRouter({ io = null } = {}) {
     emitChange(req, "parent_change", { id: parent.id });
     return res.status(200).json({ success: true, parent });
   });
-  router.post("/parents/:id/reply", protect, (req, res) => {
+  router.post("/parents/:id/reply", protect, can("TRIGGER_PARENT_SMS"), (req, res) => {
     const db = readDb();
     const parent = (db.parents || []).find((p) => p.id === req.params.id);
     if (!parent) return res.status(404).json({ success: false, message: "Parent/Guardian not found." });
@@ -2632,7 +2660,7 @@ export function createLocalFallbackRouter({ io = null } = {}) {
   router.get("/logs", protect, authorize("SUPER_ADMIN"), (req, res) => {
     const db = readDb();
     const { role, category, search } = req.query;
-    let logs = [...(db.auditLogs || [])];
+    let logs = logsForDisplay(db, [...(db.auditLogs || [])]);
     if (role && role !== "all") {
       logs = logs.filter((l) => l.rawRole?.toLowerCase() === String(role).toLowerCase() || l.role?.toLowerCase().includes(String(role).toLowerCase()));
     }
@@ -2670,7 +2698,7 @@ export function createLocalFallbackRouter({ io = null } = {}) {
     const db = readDb();
     return res.status(200).json({ success: true, departments: db.departments });
   });
-  router.post("/departments", protect, authorize("CAMPUS_ADMIN", "SUPER_ADMIN"), (req, res) => {
+  router.post("/departments", protect, authorize("CAMPUS_ADMIN", "SUPER_ADMIN"), can("MANAGE_SCHOOL_SETUP"), (req, res) => {
     const db = readDb();
     const dept = { id: `dept-${Date.now()}`, campus: "Nyagatare" };
     assignAllowed(dept, req.body, ["name", "code", "head", "campus"]);
@@ -2679,7 +2707,7 @@ export function createLocalFallbackRouter({ io = null } = {}) {
     emitChange(req, "department_change", { id: dept.id });
     return res.status(201).json({ success: true, department: dept });
   });
-  router.put("/departments/:id", protect, authorize("CAMPUS_ADMIN", "SUPER_ADMIN"), (req, res) => {
+  router.put("/departments/:id", protect, authorize("CAMPUS_ADMIN", "SUPER_ADMIN"), can("MANAGE_SCHOOL_SETUP"), (req, res) => {
     const db = readDb();
     const dept = db.departments.find((d) => d.id === req.params.id);
     if (!dept) return res.status(404).json({ success: false, message: "Department not found." });
@@ -2687,7 +2715,7 @@ export function createLocalFallbackRouter({ io = null } = {}) {
     writeDb(db);
     return res.status(200).json({ success: true, department: dept });
   });
-  router.delete("/departments/:id", protect, authorize("CAMPUS_ADMIN", "SUPER_ADMIN"), (req, res) => {
+  router.delete("/departments/:id", protect, authorize("CAMPUS_ADMIN", "SUPER_ADMIN"), can("MANAGE_SCHOOL_SETUP"), (req, res) => {
     const db = readDb();
     db.departments = db.departments.filter((d) => d.id !== req.params.id);
     writeDb(db);
@@ -2713,16 +2741,27 @@ export function createLocalFallbackRouter({ io = null } = {}) {
     const db = readDb();
     const t = db.users.find((u) => u.id === req.params.id && u.role === "TEACHER");
     if (!t) return res.status(404).json({ success: false, message: "Teacher not found." });
-    return res.status(200).json({ success: true, teacher: withoutPasswordHash(t), modules: db.modules.filter((m) => m.createdBy === t.id) });
+    const modules = db.modules.filter((m) => m.createdBy === t.id || m.teacherId === t.id).map((m) => moduleSummary(db, m));
+    const students = db.students.filter((s) => modules.some((m) => isEnrolledIn(db, s, m.id)));
+    return res.status(200).json({
+      success: true,
+      teacher: {
+        ...withoutPasswordHash(t),
+        status: t.status || "active",
+        modules,
+        studentsCount: students.length,
+        avgAttendance: averageAttendance(students),
+      },
+    });
   });
-  router.post("/teachers", protect, authorize("CAMPUS_ADMIN", "SUPER_ADMIN"), async (req, res) => {
+  router.post("/teachers", protect, authorize("CAMPUS_ADMIN", "SUPER_ADMIN"), can("MANAGE_TEACHERS"), async (req, res) => {
     const db = readDb();
     const { name, email, phone, department, password } = req.body || {};
     const cleanEmail = String(email || "").trim().toLowerCase();
     if (!name || !cleanEmail || !password) {
       return res.status(400).json({ success: false, message: "Name, email and an initial password are required." });
     }
-    if (passwordProblem(password)) return res.status(400).json({ success: false, message: passwordProblem(password) });
+    if (passwordProblem(db, password)) return res.status(400).json({ success: false, message: passwordProblem(db, password) });
     if (db.users.some((u) => String(u.email || "").toLowerCase() === cleanEmail)) {
       return res.status(400).json({ success: false, message: "An account with this email already exists." });
     }
@@ -2743,7 +2782,7 @@ export function createLocalFallbackRouter({ io = null } = {}) {
     emitChange(req, "teacher_change", { id: teacher.id });
     return res.status(201).json({ success: true, teacher: withoutPasswordHash(teacher) });
   });
-  router.put("/teachers/:id", protect, authorize("CAMPUS_ADMIN", "SUPER_ADMIN"), (req, res) => {
+  router.put("/teachers/:id", protect, authorize("CAMPUS_ADMIN", "SUPER_ADMIN"), can("MANAGE_TEACHERS"), (req, res) => {
     const db = readDb();
     const t = db.users.find((u) => u.id === req.params.id && u.role === "TEACHER");
     if (!t) return res.status(404).json({ success: false, message: "Teacher not found." });
@@ -2761,13 +2800,15 @@ export function createLocalFallbackRouter({ io = null } = {}) {
     writeDb(db);
     return res.status(200).json({ success: true, teacher: withoutPasswordHash(t) });
   });
-  router.delete("/teachers/:id", protect, authorize("CAMPUS_ADMIN", "SUPER_ADMIN"), (req, res) => {
+  router.delete("/teachers/:id", protect, authorize("CAMPUS_ADMIN", "SUPER_ADMIN"), can("MANAGE_TEACHERS"), (req, res) => {
     const db = readDb();
-    if (!db.users.some((u) => u.id === req.params.id && u.role === "TEACHER")) {
-      return res.status(404).json({ success: false, message: "Teacher not found." });
-    }
-    db.users = db.users.filter((u) => u.id !== req.params.id);
+    const removed = db.users.find((u) => u.id === req.params.id && u.role === "TEACHER");
+    if (!removed) return res.status(404).json({ success: false, message: "Teacher not found." });
+    db.users = db.users.filter((u) => u.id !== removed.id);
+    releaseClasses(db, removed.id);
+    appendAuditLog(db, { user: req.user.name, role: req.user.role, action: `Removed teacher ${removed.name}`, category: "USER_MANAGEMENT", severity: "warning", ipAddress: req.ip });
     writeDb(db);
+    emitChange(req, "teacher_change", { id: removed.id });
     return res.status(200).json({ success: true, message: "Teacher removed." });
   });
 
@@ -2783,26 +2824,7 @@ export function createLocalFallbackRouter({ io = null } = {}) {
     if (req.user?.role === "TEACHER" && !hasExtraAccess(db, req.user)) {
       list = list.filter((m) => m.teacherId === req.user.id || m.createdBy === req.user.id);
     }
-    const modules = list.map((m) => {
-      const enrolledIds = db.enrollments.filter((e) => e.moduleId === m.id).map((e) => e.studentId);
-      const enrolledStudents = db.students
-        .filter((s) => enrolledIds.includes(s.id) || s.moduleId === m.id)
-        .map((s) => studentInModule(db, s, m));
-      const assignedTeacher = db.users.find((u) => u.id === (m.teacherId || m.createdBy));
-      return {
-        ...m,
-        teacherId: assignedTeacher?.id || m.teacherId || m.createdBy || null,
-        teacherName: assignedTeacher?.name || m.teacherName || "Unassigned",
-        enrolled: enrolledStudents.length,
-        avgAttendance: enrolledStudents.length
-          ? Number((enrolledStudents.reduce((a, s) => a + Number(s.attendance || 0), 0) / enrolledStudents.length).toFixed(1))
-          : 0,
-        avgGrade: enrolledStudents.length
-          ? Number((enrolledStudents.reduce((a, s) => a + Number(s.avgGrade || 0), 0) / enrolledStudents.length).toFixed(1))
-          : 0,
-        atRisk: enrolledStudents.filter((s) => s.riskLevel === "High").length,
-      };
-    });
+    const modules = list.map((m) => moduleSummary(db, m));
     const payload = { success: true, cached: false, count: modules.length, modules };
     modulesListCache.set(cacheKey, { ts: Date.now(), payload });
     return res.status(200).json(payload);
@@ -2897,22 +2919,8 @@ export function createLocalFallbackRouter({ io = null } = {}) {
         enrolled: enrolledStudents.length,
         attendanceRecordedCount: attRecordedStudents.length,
         marksRecordedCount: marksRecordedStudents.length,
-        avgAttendance: attRecordedStudents.length
-          ? Number(
-              (
-                attRecordedStudents.reduce((a, s) => a + Number(s.attendance || 0), 0) /
-                attRecordedStudents.length
-              ).toFixed(1)
-            )
-          : 0,
-        avgGrade: marksRecordedStudents.length
-          ? Number(
-              (
-                marksRecordedStudents.reduce((a, s) => a + Number(s.avgGrade || 0), 0) /
-                marksRecordedStudents.length
-              ).toFixed(1)
-            )
-          : 0,
+        avgAttendance: averageAttendance(enrolledStudents),
+        avgGrade: averageMarks(enrolledStudents),
         atRisk: riskDistribution.high,
         riskDistribution,
         genderBreakdown,
@@ -2922,7 +2930,7 @@ export function createLocalFallbackRouter({ io = null } = {}) {
       },
     });
   });
-  router.post("/modules", protect, (req, res) => {
+  router.post("/modules", protect, can("MANAGE_CLASSES"), (req, res) => {
     const db = readDb();
     const { code, name, department, level, semester, maxCat, maxExam, teacherId } = req.body || {};
     if (!code || !name) {
@@ -2962,7 +2970,7 @@ export function createLocalFallbackRouter({ io = null } = {}) {
     emitChange(req, "module_change", { id: mod.id });
     return res.status(201).json({ success: true, module: mod });
   });
-  router.put("/modules/:id", protect, (req, res) => {
+  router.put("/modules/:id", protect, can("MANAGE_CLASSES"), (req, res) => {
     const db = readDb();
     const mod = db.modules.find((m) => m.id === req.params.id);
     if (!mod) return res.status(404).json({ success: false, message: "Module not found." });
@@ -2985,7 +2993,7 @@ export function createLocalFallbackRouter({ io = null } = {}) {
     emitChange(req, "module_change", { id: mod.id });
     return res.status(200).json({ success: true, module: mod });
   });
-  router.delete("/modules/:id", protect, (req, res) => {
+  router.delete("/modules/:id", protect, can("MANAGE_CLASSES"), (req, res) => {
     const db = readDb();
     if (req.user?.role === "TEACHER" && !canTeacherAccessModule(db, req.user, req.params.id)) {
       return res.status(403).json({
@@ -2993,7 +3001,18 @@ export function createLocalFallbackRouter({ io = null } = {}) {
         message: "Access denied: You can only remove classes/subjects assigned to your account.",
       });
     }
-    db.modules = db.modules.filter((m) => m.id !== req.params.id);
+    const mod = db.modules.find((m) => m.id === req.params.id);
+    if (!mod) return res.status(404).json({ success: false, message: "Class/Subject not found." });
+    const members = db.students.filter((s) => s.moduleId === mod.id).length;
+    if (members) {
+      return res.status(409).json({
+        success: false,
+        message: `${mod.name} still has ${members} student${members === 1 ? "" : "s"}. Move them to another class first, then delete it.`,
+      });
+    }
+    db.modules = db.modules.filter((m) => m.id !== mod.id);
+    db.enrollments = (db.enrollments || []).filter((e) => e.moduleId !== mod.id);
+    appendAuditLog(db, { user: req.user.name, role: req.user.role, action: `Deleted class ${mod.name}`, category: "SETTINGS", severity: "warning", ipAddress: req.ip });
     writeDb(db);
     emitChange(req, "module_change");
     return res.status(200).json({ success: true, message: "Module removed." });
@@ -3022,7 +3041,7 @@ export function createLocalFallbackRouter({ io = null } = {}) {
 
   router.get("/terms", protect, (_req, res) => res.status(200).json(termsPayload(readDb())));
 
-  router.post("/terms", adminOnly, (req, res) => {
+  router.post("/terms", adminOnly, can("MANAGE_SCHOOL_SETUP"), (req, res) => {
     const db = readDb();
     const { term, error } = validateTerm(db, req.body);
     if (error) return res.status(400).json({ success: false, message: error });
@@ -3030,7 +3049,7 @@ export function createLocalFallbackRouter({ io = null } = {}) {
     return saveTerms(req, res, db, `Added ${termLabel(term)}`, 201);
   });
 
-  router.put("/terms/:id", adminOnly, async (req, res) => {
+  router.put("/terms/:id", adminOnly, can("MANAGE_SCHOOL_SETUP"), async (req, res) => {
     const db = readDb();
     const existing = (db.terms || []).find((t) => t.id === req.params.id);
     if (!existing) return res.status(404).json({ success: false, message: "Term not found." });
@@ -3041,7 +3060,7 @@ export function createLocalFallbackRouter({ io = null } = {}) {
     return saveTerms(req, res, db, `Updated ${termLabel(existing)}`);
   });
 
-  router.post("/terms/:id/activate", adminOnly, async (req, res) => {
+  router.post("/terms/:id/activate", adminOnly, can("MANAGE_SCHOOL_SETUP"), async (req, res) => {
     const db = readDb();
     const term = (db.terms || []).find((t) => t.id === req.params.id);
     if (!term) return res.status(404).json({ success: false, message: "Term not found." });
@@ -3051,7 +3070,7 @@ export function createLocalFallbackRouter({ io = null } = {}) {
     return saveTerms(req, res, db, `Started ${termLabel(term)}`);
   });
 
-  router.delete("/terms/:id", adminOnly, (req, res) => {
+  router.delete("/terms/:id", adminOnly, can("MANAGE_SCHOOL_SETUP"), (req, res) => {
     const db = readDb();
     const term = (db.terms || []).find((t) => t.id === req.params.id);
     if (!term) return res.status(404).json({ success: false, message: "Term not found." });
@@ -3062,7 +3081,7 @@ export function createLocalFallbackRouter({ io = null } = {}) {
     return saveTerms(req, res, db, `Deleted ${termLabel(term)} (attendance and marks are kept)`);
   });
 
-  router.get("/terms/:id/results", adminOnly, (req, res) => {
+  router.get("/terms/:id/results", adminOnly, can("VIEW_SCHOOL_REPORTS"), (req, res) => {
     const db = readDb();
     const term = (db.terms || []).find((t) => t.id === req.params.id);
     if (!term) return res.status(404).json({ success: false, message: "Term not found." });
@@ -3135,7 +3154,7 @@ export function createLocalFallbackRouter({ io = null } = {}) {
     return res.status(200).json({ success: true, message: action, ...extra });
   };
 
-  router.post("/promotions", adminOnly, async (req, res) => {
+  router.post("/promotions", adminOnly, can("MANAGE_SCHOOL_SETUP"), async (req, res) => {
     const db = readDb();
     const from = db.modules.find((m) => m.id === req.body?.fromModuleId);
     if (!from) return res.status(404).json({ success: false, message: "Class not found." });
@@ -3152,7 +3171,7 @@ export function createLocalFallbackRouter({ io = null } = {}) {
     );
   });
 
-  router.post("/promotions/:id/undo", adminOnly, async (req, res) => {
+  router.post("/promotions/:id/undo", adminOnly, can("MANAGE_SCHOOL_SETUP"), async (req, res) => {
     const db = readDb();
     const { batch, error } = undoMove(db, req.params.id);
     if (error) return res.status(400).json({ success: false, message: error });
@@ -3163,7 +3182,7 @@ export function createLocalFallbackRouter({ io = null } = {}) {
   const PIN_ERROR = "Registration number or PIN is incorrect. Ask your class teacher or the school office for your PIN.";
 
   // Returns new PINs once; only their hashes are stored.
-  router.post("/students/enrollment-pins", protect, authorize("CAMPUS_ADMIN", "SUPER_ADMIN"), (req, res) => {
+  router.post("/students/enrollment-pins", protect, authorize("CAMPUS_ADMIN", "SUPER_ADMIN"), can("REGISTER_STUDENTS"), (req, res) => {
     const db = readDb();
     if (!db.enrollmentPins) db.enrollmentPins = {};
     const resetAll = req.body?.resetAll === true;
@@ -3186,7 +3205,7 @@ export function createLocalFallbackRouter({ io = null } = {}) {
     }
     return res.status(200).json({ success: true, count: pins.length, pins });
   });
-  router.post("/students/verify-enrollment", enrollmentLimiter, (req, res) => {
+  router.post("/students/verify-enrollment", enrollmentLimiter, closedToPublic, (req, res) => {
     const { regNo, studentId, pin } = req.body || {};
     const db = readDb();
     const clean = String(regNo || studentId || "").trim().toLowerCase();
@@ -3204,7 +3223,7 @@ export function createLocalFallbackRouter({ io = null } = {}) {
     const payload = buildStudentEnrollmentPayload(db, student);
     return res.status(200).json({ success: true, ...payload });
   });
-  router.post("/students/enroll", enrollmentLimiter, (req, res) => {
+  router.post("/students/enroll", enrollmentLimiter, closedToPublic, (req, res) => {
     const { studentId, moduleIds, pin } = req.body || {};
     if (!studentId || !Array.isArray(moduleIds)) {
       return res.status(400).json({ success: false, message: "Student ID and target modules array are required." });
@@ -3244,9 +3263,10 @@ export function createLocalFallbackRouter({ io = null } = {}) {
       s.aiDescription = r.analysis.description;
       s.aiRecommendations = r.analysis.recommendations;
     }
+    db.risksCheckedAt = new Date().toISOString();
     writeDb(db);
     emitChange(req, "student_change");
-    return res.status(200).json({ success: true, message: "All student risk profiles recalculated." });
+    return res.status(200).json({ success: true, count: db.students.length, message: "All student risk profiles recalculated." });
   });
   router.get("/students", protect, (req, res) => {
     const cacheKey = `${req.user?.id || "anon"}:${req.user?.role || "GUEST"}:${JSON.stringify(req.query || {})}`;
@@ -3319,7 +3339,7 @@ export function createLocalFallbackRouter({ io = null } = {}) {
       student: enriched.student,
     });
   });
-  router.post("/students", protect, async (req, res) => {
+  router.post("/students", protect, can("REGISTER_STUDENTS"), async (req, res) => {
     const db = readDb();
     if (!req.body?.name || !req.body?.email) {
       return res.status(400).json({ success: false, message: "Student name and email are required." });
@@ -3480,7 +3500,7 @@ export function createLocalFallbackRouter({ io = null } = {}) {
     emitChange(req, "module_change", { id: modId });
     return res.status(201).json({ success: true, student: stu });
   });
-  router.put("/students/:id", protect, async (req, res) => {
+  router.put("/students/:id", protect, can("REGISTER_STUDENTS"), async (req, res) => {
     const db = readDb();
     const s = db.students.find((x) => x.id === req.params.id);
     if (!s) return res.status(404).json({ success: false, message: "Student not found." });
@@ -3591,7 +3611,7 @@ export function createLocalFallbackRouter({ io = null } = {}) {
       s.aiDescription = r.analysis.description;
       s.aiRecommendations = r.analysis.recommendations;
 
-      const cfg = { ...DEFAULT_SYSTEM_SETTINGS, ...(db.systemSettings || {}) };
+      const cfg = settingsOf(db);
       if (
         metricsChanged &&
         cfg.autoWarningSms !== false &&
@@ -3615,7 +3635,7 @@ export function createLocalFallbackRouter({ io = null } = {}) {
     if (hasParentEdit) emitChange(req, "parent_change", { studentId: s.id });
     return res.status(200).json({ success: true, student: enrichStudentDetail(db, s).student });
   });
-  router.delete("/students/:id", protect, (req, res) => {
+  router.delete("/students/:id", protect, can("REGISTER_STUDENTS"), (req, res) => {
     const db = readDb();
     if (req.user?.role === "TEACHER" && !hasExtraAccess(db, req.user)) {
       return res.status(403).json({ success: false, message: "Only School Administrators can remove students." });
@@ -3631,10 +3651,15 @@ export function createLocalFallbackRouter({ io = null } = {}) {
     if (req.user?.role === "TEACHER" && !canTeacherAccessStudent(db, req.user, s.id)) {
       return res.status(403).json({ success: false, message: "Access denied: Unassigned student." });
     }
-    const nextDiscipline = Number(req.body?.disciplineScore ?? s.disciplineScore ?? 100);
-    const nextFees = Number(req.body?.feesPaidPercent ?? s.feesPaidPercent ?? 100);
-    s.disciplineScore = Number.isFinite(nextDiscipline) ? nextDiscipline : 100;
-    s.feesPaidPercent = Number.isFinite(nextFees) ? nextFees : 100;
+    // Nothing recorded stays empty; it is never filled in as 100.
+    for (const key of ["disciplineScore", "feesPaidPercent"]) {
+      const value = req.body?.[key];
+      if (value === undefined) continue;
+      if (value !== null && !(Number.isFinite(value) && value >= 0 && value <= 100)) {
+        return res.status(400).json({ success: false, message: "Use a number from 0 to 100." });
+      }
+      s[key] = value;
+    }
     const r = await riskFor(db, s);
     s.riskLevel = r.riskLevel;
     s.confidenceScore = r.confidenceScore;
@@ -3648,14 +3673,15 @@ export function createLocalFallbackRouter({ io = null } = {}) {
       student: enrichStudentDetail(db, s).student,
     });
   });
-  router.post("/students/:id/review-warning", protect, async (req, res) => {
+  router.post("/students/:id/review-warning", protect, can("RECORD_INTERVENTIONS"), async (req, res) => {
     const db = readDb();
     const s = db.students.find((x) => x.id === req.params.id);
     if (!s) return res.status(404).json({ success: false, message: "Student not found." });
     if (req.user?.role === "TEACHER" && !canTeacherAccessStudent(db, req.user, s.id)) {
       return res.status(403).json({ success: false, message: "Access denied: Unassigned student." });
     }
-    const { notifyParent = false, note = "" } = req.body || {};
+    const { note = "" } = req.body || {};
+    const notifyParent = Boolean(req.body?.notifyParent) && mayMessageParents(db, req);
     s.warningReviewed = true;
     s.warningReviewedBy = req.user?.name || "Class Teacher";
     s.warningReviewedAt = new Date().toISOString().slice(0, 10);
@@ -3665,10 +3691,16 @@ export function createLocalFallbackRouter({ io = null } = {}) {
       dispatched = await dispatchParentIssueAlerts(db, {
         student: s,
         subject: `Early Warning Alert (${s.riskLevel} Risk)`,
-        messageRw: note ? null : RW_SMS.attendance(s.name, s.attendance),
+        messageRw: note
+          ? null
+          : s.marksRecorded !== false && s.avgGrade < passMarkOf(db)
+            ? RW_SMS.marks(s.name, s.avgGrade)
+            : s.attendanceRecorded !== false
+              ? RW_SMS.attendance(s.name, s.attendance)
+              : RW_SMS.contact(s.name),
         message:
           note ||
-          `G.S NYAGATARE notice for ${s.name}: Attendance is ${s.attendance}% and Average Marks are ${s.avgGrade}%. Please contact your child's teacher or school office for support.`,
+          `G.S NYAGATARE notice for ${s.name}: Attendance is ${attendanceText(s)} and Average Marks are ${marksText(s)}. Please contact your child's teacher or school office for support.`,
         actorName: req.user?.name || "Class Teacher",
         actorRole: req.user?.role || "TEACHER",
         ipAddress: req.ip || "127.0.0.1",
@@ -3689,7 +3721,7 @@ export function createLocalFallbackRouter({ io = null } = {}) {
       type: notifyParent ? "Teacher Warning Review & Parent Alert" : "Teacher Warning Review",
       note:
         note ||
-        `Reviewed ${s.riskLevel} risk alert (${s.attendance}% att, ${s.avgGrade}% marks).${channels.length ? ` Notified via ${channels.join(" & ")}.` : ""
+        `Reviewed ${s.riskLevel} risk alert (attendance ${attendanceText(s)}, marks ${marksText(s)}).${channels.length ? ` Notified via ${channels.join(" & ")}.` : ""
         }`,
       status: parentNotified ? "Parent Notified" : "Reviewed",
       date: new Date().toISOString().slice(0, 10),
@@ -3717,7 +3749,7 @@ export function createLocalFallbackRouter({ io = null } = {}) {
       intervention: inv,
     });
   });
-  router.post("/students/:id/intervene", protect, async (req, res) => {
+  router.post("/students/:id/intervene", protect, can("RECORD_INTERVENTIONS"), async (req, res) => {
     const db = readDb();
     const s = db.students.find((x) => x.id === req.params.id);
     if (!s) return res.status(404).json({ success: false, message: "Student not found." });
@@ -3727,7 +3759,7 @@ export function createLocalFallbackRouter({ io = null } = {}) {
     const issueType = req.body.type || "Academic Support & Guidance";
     const issueNote = req.body.note || "Scheduled parent outreach and academic support.";
     const dispatched =
-      req.body.notifyParent === false
+      req.body.notifyParent === false || !mayMessageParents(db, req)
         ? { phones: [], emails: [], smsDispatched: false, emailDispatched: false }
         : await dispatchParentIssueAlerts(db, {
           student: s,
@@ -3779,7 +3811,7 @@ export function createLocalFallbackRouter({ io = null } = {}) {
     announcementsListCache.set(cacheKey, { ts: Date.now(), payload });
     return res.status(200).json({ ...payload, cached: false });
   });
-  router.post("/announcements", protect, (req, res) => {
+  router.post("/announcements", protect, can("PUBLISH_ANNOUNCEMENTS"), (req, res) => {
     const db = readDb();
     const title = String(req.body?.title || "").trim();
     const message = String(req.body?.message || req.body?.content || "").trim();
@@ -3806,7 +3838,7 @@ export function createLocalFallbackRouter({ io = null } = {}) {
     emitChange(req, "announcement_change", { id: ann.id });
     return res.status(201).json({ success: true, announcement: ann });
   });
-  router.put("/announcements/:id", protect, (req, res) => {
+  router.put("/announcements/:id", protect, can("PUBLISH_ANNOUNCEMENTS"), (req, res) => {
     const db = readDb();
     const ann = db.announcements.find((a) => a.id === req.params.id);
     if (!ann) return res.status(404).json({ success: false, message: "Announcement not found." });
@@ -3828,7 +3860,7 @@ export function createLocalFallbackRouter({ io = null } = {}) {
     emitChange(req, "announcement_change", { id: ann.id });
     return res.status(200).json({ success: true, announcement: ann });
   });
-  router.patch("/announcements/:id/approve", protect, authorize("CAMPUS_ADMIN", "SUPER_ADMIN"), (req, res) => {
+  router.patch("/announcements/:id/approve", protect, authorize("CAMPUS_ADMIN", "SUPER_ADMIN"), can("PUBLISH_ANNOUNCEMENTS"), (req, res) => {
     const db = readDb();
     const ann = db.announcements.find((a) => a.id === req.params.id);
     if (!ann) return res.status(404).json({ success: false, message: "Announcement not found." });
@@ -3838,7 +3870,7 @@ export function createLocalFallbackRouter({ io = null } = {}) {
     emitChange(req, "announcement_change", { id: ann.id });
     return res.status(200).json({ success: true, message: "Announcement approved.", announcement: ann });
   });
-  router.delete("/announcements/:id", protect, (req, res) => {
+  router.delete("/announcements/:id", protect, can("PUBLISH_ANNOUNCEMENTS"), (req, res) => {
     const db = readDb();
     const ann = db.announcements.find((a) => a.id === req.params.id);
     if (!ann) return res.status(404).json({ success: false, message: "Announcement not found." });
@@ -3876,7 +3908,7 @@ export function createLocalFallbackRouter({ io = null } = {}) {
     attendanceListCache.set(cacheKey, { ts: Date.now(), payload });
     return res.status(200).json(payload);
   });
-  router.post("/attendance/sessions", protect, (req, res) => {
+  router.post("/attendance/sessions", protect, can("RECORD_DAILY_ATTENDANCE"), (req, res) => {
     const db = readDb();
     if (req.user?.role === "TEACHER" && !canTeacherAccessModule(db, req.user, req.body?.moduleId)) {
       return res.status(403).json({ success: false, message: "Access denied: Unassigned class/subject." });
@@ -3949,7 +3981,7 @@ export function createLocalFallbackRouter({ io = null } = {}) {
       ipAddress = "127.0.0.1",
     } = {}
   ) => {
-    const cfg = { ...DEFAULT_SYSTEM_SETTINGS, ...(db.systemSettings || {}) };
+    const cfg = settingsOf(db);
     const modObj = (db.modules || []).find((m) => m.id === moduleId);
     if (!Array.isArray(db.interventions)) db.interventions = [];
     withdrawAbsenceMessages(db, correctedDatesByStudent);
@@ -4146,7 +4178,7 @@ export function createLocalFallbackRouter({ io = null } = {}) {
     });
   };
 
-  router.delete("/attendance/sessions/:id", protect, async (req, res) => {
+  router.delete("/attendance/sessions/:id", protect, can("RECORD_DAILY_ATTENDANCE"), async (req, res) => {
     const db = readDb();
     const sessIdx = (db.sessions || []).findIndex((s) => s.id === req.params.id);
     if (sessIdx < 0) {
@@ -4298,13 +4330,28 @@ export function createLocalFallbackRouter({ io = null } = {}) {
     });
   };
   // What happened to the message for every student absent on one day, including why none was sent.
+  /** Messages to parents with their delivery result, newest first. */
+  router.get("/notifications", protect, authorize("CAMPUS_ADMIN", "SUPER_ADMIN"), (req, res) => {
+    const logs = readDb().notificationLogs || [];
+    const counts = { all: logs.length };
+    logs.forEach((l) => { counts[l.status] = (counts[l.status] || 0) + 1; });
+    const status = String(req.query.status || "all");
+    const messages = logs
+      .filter((l) => status === "all" || l.status === status)
+      .slice(0, 200)
+      .map(({ id, channel, status: result, studentName, recipients, message, error, createdAt }) => ({
+        id, channel, status: result, studentName, recipients: recipients || [], message, error: error || null, createdAt,
+      }));
+    return res.status(200).json({ success: true, counts, messages, delivery: { smsReady: isSmsConfigured(), emailReady: isEmailConfigured() } });
+  });
+
   router.get("/attendance/messages", protect, (req, res) => {
     const { moduleId, date } = req.query;
     const db = readDb();
     if (!canTeacherAccessModule(db, req.user, moduleId)) {
       return res.status(403).json({ success: false, message: "Access denied: Unassigned class/subject." });
     }
-    const cfg = { ...DEFAULT_SYSTEM_SETTINGS, ...(db.systemSettings || {}) };
+    const cfg = settingsOf(db);
     const sessionIds = new Set((db.sessions || []).filter((s) => s.moduleId === moduleId && s.date === date).map((s) => s.id));
     const absentIds = new Set(
       (db.attendanceRecords || [])
@@ -4336,11 +4383,11 @@ export function createLocalFallbackRouter({ io = null } = {}) {
     return res.status(200).json({ success: true, messages, smsWaiting: isQuietTime(cfg), smsResumesAt: cfg.quietHoursEnd });
   });
 
-  router.post("/attendance/monthly-register", protect, saveMonthlyAttendance);
-  router.put("/attendance/monthly-register", protect, saveMonthlyAttendance);
+  router.post("/attendance/monthly-register", protect, can("RECORD_DAILY_ATTENDANCE"), saveMonthlyAttendance);
+  router.put("/attendance/monthly-register", protect, can("RECORD_DAILY_ATTENDANCE"), saveMonthlyAttendance);
 
-  router.post("/attendance/register", protect, saveOrUpdateAttendance);
-  router.put("/attendance/register", protect, saveOrUpdateAttendance);
+  router.post("/attendance/register", protect, can("RECORD_DAILY_ATTENDANCE"), saveOrUpdateAttendance);
+  router.put("/attendance/register", protect, can("RECORD_DAILY_ATTENDANCE"), saveOrUpdateAttendance);
 
   // CLASS ASSESSMENTS & MARKS (Quiz, Test, Mid-Term, Final Exam with custom Max Marks)
   const ASSESSMENT_TYPES = new Set(["quiz", "test", "midterm", "final_exam"]);
@@ -4352,7 +4399,7 @@ export function createLocalFallbackRouter({ io = null } = {}) {
   ) => {
     const modObj = (db.modules || []).find((m) => m.id === moduleId);
     if (!modObj) return 0;
-    const cfg = { ...DEFAULT_SYSTEM_SETTINGS, ...(db.systemSettings || {}) };
+    const cfg = settingsOf(db);
     let alertsTriggered = 0;
 
     for (const stu of db.students) {
@@ -4434,7 +4481,7 @@ export function createLocalFallbackRouter({ io = null } = {}) {
     });
   });
 
-  router.get("/marks/support", protect, (req, res) => {
+  router.get("/marks/support", protect, can("VIEW_EARLY_WARNINGS"), (req, res) => {
     const db = readDb();
     if (!canTeacherAccessModule(db, req.user, req.query.moduleId)) {
       return res.status(403).json({ success: false, message: "Access denied: Unassigned class/subject." });
@@ -4542,10 +4589,10 @@ export function createLocalFallbackRouter({ io = null } = {}) {
       message: `Saved ${entry.title} (max ${entry.maxMarks} marks) for ${Object.keys(mergedScores).length} learner(s).${needSupport > 0 ? ` ${needSupport} may need extra support.` : ""}${alertsTriggered > 0 ? ` Queued ${alertsTriggered} parent alert(s).` : ""}${outsideTermNote(db, [entry.date])}`,
     });
   };
-  router.post("/marks/assessments", protect, saveAssessmentMarks);
-  router.put("/marks/assessments", protect, saveAssessmentMarks);
+  router.post("/marks/assessments", protect, can("ENTER_ACADEMIC_MARKS"), saveAssessmentMarks);
+  router.put("/marks/assessments", protect, can("ENTER_ACADEMIC_MARKS"), saveAssessmentMarks);
 
-  router.delete("/marks/assessments/:id", protect, async (req, res) => {
+  router.delete("/marks/assessments/:id", protect, can("ENTER_ACADEMIC_MARKS"), async (req, res) => {
     const db = readDb();
     const idx = (db.assessments || []).findIndex((a) => a.id === req.params.id);
     if (idx < 0) {
@@ -4634,7 +4681,7 @@ export function createLocalFallbackRouter({ io = null } = {}) {
       ipAddress: req.ip || "127.0.0.1",
     });
     writeDb(db);
-    emitChange(req, "contact_message_change", entry);
+    emitChange(req, "contact_message_change", { id: entry.id });
     return res.status(201).json({
       success: true,
       message: "Message received! G.S NYAGATARE administration will respond shortly.",
@@ -4679,7 +4726,7 @@ export function createLocalFallbackRouter({ io = null } = {}) {
       ipAddress: req.ip || "127.0.0.1",
     });
     writeDb(db);
-    emitChange(req, "contact_message_change", msg);
+    emitChange(req, "contact_message_change", { id: msg.id });
     return res.status(200).json({ success: true, message: "Message updated.", contact: msg });
   });
 
