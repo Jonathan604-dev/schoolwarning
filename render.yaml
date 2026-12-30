@@ -1,0 +1,28 @@
+# Render Blueprint: one service runs the website and the backend.
+# In Render: New > Blueprint > choose this repository and branch, then paste the two secret values.
+services:
+  - type: web
+    name: gs-nyagatare-school
+    runtime: node
+    region: frankfurt
+    plan: free
+    branch: security-hardening
+    buildCommand: npm ci --include=dev && npm run build && npm ci --prefix backend
+    startCommand: cd backend && node server.js
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: NODE_ENV
+        value: production
+      - key: DATABASE_URL
+        sync: false
+      - key: JWT_SECRET
+        sync: false
+      # Optional. Leave empty until the Africa's Talking account is ready.
+      - key: AT_USERNAME
+        sync: false
+      - key: AT_API_KEY
+        sync: false
+      - key: GROQ_API_KEY
+        sync: false

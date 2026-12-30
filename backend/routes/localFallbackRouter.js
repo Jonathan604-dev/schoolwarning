@@ -136,6 +136,14 @@ const RW_SMS = {
     `G.S NYAGATARE: Amanota y'umwana wanyu ${name} ari kuri ${rate}%. Turabasaba kumukurikirana no kuvugana n'umwarimu.`,
 };
 
+// These were published in the source code, so nobody may use them again.
+const PUBLIC_PASSWORDS = ["Admin@123", "Teach@123"];
+const passwordProblem = (password) => {
+  if (String(password || "").length < 6) return "The password must be at least 6 characters.";
+  if (PUBLIC_PASSWORDS.includes(String(password))) return "This password is public. Please choose another one.";
+  return null;
+};
+
 let notificationWorker = null;
 
 /**
@@ -1319,9 +1327,7 @@ export function createLocalFallbackRouter({ io = null } = {}) {
 
   router.put("/auth/change-password", protect, async (req, res) => {
     const { currentPassword, newPassword } = req.body || {};
-    if (!newPassword || String(newPassword).length < 6) {
-      return res.status(400).json({ success: false, message: "New password must be at least 6 characters." });
-    }
+    if (passwordProblem(newPassword)) return res.status(400).json({ success: false, message: passwordProblem(newPassword) });
     const db = readDb();
     const user = db.users.find((u) => u.id === req.user.id);
     if (!user) return res.status(404).json({ success: false, message: "User not found." });
@@ -2075,11 +2081,12 @@ export function createLocalFallbackRouter({ io = null } = {}) {
     if (!name || !email) {
       return res.status(400).json({ success: false, message: "Name and email are required." });
     }
+    if (passwordProblem(password)) return res.status(400).json({ success: false, message: passwordProblem(password) });
     if (db.users.some((u) => u.email.toLowerCase() === String(email).trim().toLowerCase())) {
       return res.status(400).json({ success: false, message: "An account with this email already exists." });
     }
     const normalizedRole = String(role || "CAMPUS_ADMIN").toUpperCase();
-    const hash = await bcrypt.hash(password || "Admin@123", 10);
+    const hash = await bcrypt.hash(String(password), 10);
     const user = {
       id: `user-${Date.now()}`,
       name,
@@ -2183,7 +2190,8 @@ export function createLocalFallbackRouter({ io = null } = {}) {
     const db = readDb();
     const user = db.users.find((u) => u.id === req.params.id);
     if (!user) return res.status(404).json({ success: false, message: "User not found." });
-    user.password_hash = await bcrypt.hash(req.body.password || "Admin@123", 10);
+    if (passwordProblem(req.body?.password)) return res.status(400).json({ success: false, message: passwordProblem(req.body?.password) });
+    user.password_hash = await bcrypt.hash(String(req.body.password), 10);
     user.is_first_login = true;
     appendAuditLog(db, {
       user: req.user?.name || "Super Administrator",
@@ -2577,9 +2585,7 @@ export function createLocalFallbackRouter({ io = null } = {}) {
     if (!name || !cleanEmail || !password) {
       return res.status(400).json({ success: false, message: "Name, email and an initial password are required." });
     }
-    if (String(password).length < 6) {
-      return res.status(400).json({ success: false, message: "Initial password must be at least 6 characters." });
-    }
+    if (passwordProblem(password)) return res.status(400).json({ success: false, message: passwordProblem(password) });
     if (db.users.some((u) => String(u.email || "").toLowerCase() === cleanEmail)) {
       return res.status(400).json({ success: false, message: "An account with this email already exists." });
     }

@@ -104,6 +104,11 @@ test("deactivated users lose access immediately", async () => {
   assert.equal(created.status, 201);
   const token = await login("temp@x.rw", "Chosen#1");
   assert.equal((await call("GET", "/auth/me", { token })).status, 200);
+  for (const password of [undefined, "Admin@123"]) {
+    const reset = await call("POST", `/users/${created.teacher.id}/reset-password`, { token: superAdmin, body: { password } });
+    assert.equal(reset.success, false, "a reset never falls back to a public password");
+  }
+  assert.ok(await login("temp@x.rw", "Chosen#1"), "a refused reset keeps the old password");
   const res = await call("PATCH", `/users/${created.teacher.id}/status`, { token: superAdmin, body: { status: "inactive" } });
   assert.equal(res.status, 200, JSON.stringify(res));
   assert.equal((await call("GET", "/auth/me", { token })).status, 401);

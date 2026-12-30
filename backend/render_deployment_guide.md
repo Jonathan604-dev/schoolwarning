@@ -1,80 +1,32 @@
-# 🚀 G.S NYAGATARE Early Warning System Early Warning System
-## Render Hosting & Decoupled Frontend Integration Playbook
+# Put the system online (Render + Neon)
 
-This guide provides step-by-step instructions to host your Express Early Warning backend on Render and connect your local frontend to the hosted cloud server. This allows you to run only the frontend on your local computer without keeping the backend terminal active.
+One Render service runs both the website and the backend. The school data is in PostgreSQL on Neon. The settings are in `render.yaml`.
 
----
+## 1. Before you start
+- The code must be on GitHub, on the branch named in `render.yaml`.
+- The database must already contain the school data. For a new, empty database, set `DATABASE_URL` in `backend/.env` and run `npm run db:import` in the `backend` folder.
+- No account may use a published default password.
 
-## 📦 Part 1: Deploying the Backend on Render
+## 2. Create the service
+1. Open the [Render Dashboard](https://dashboard.render.com/) and choose **New > Blueprint**.
+2. Choose this GitHub repository and the branch named in `render.yaml`.
+3. Paste the secret values:
 
-Render is an excellent cloud hosting platform that supports automatic deployments directly from GitHub.
+| Key | Value |
+| :--- | :--- |
+| `DATABASE_URL` | The Neon connection string |
+| `JWT_SECRET` | A long random value. Use the same one in `backend/.env`, or enrollment PINs made on one side will not work on the other |
+| `AT_USERNAME`, `AT_API_KEY` | From Africa's Talking. Leave empty to keep SMS off |
+| `GROQ_API_KEY` | Optional. Without it, the system uses its own risk calculation |
 
-### Step 0: Put the School Data in PostgreSQL
-Change every default password first. Then, on your computer, set `DATABASE_URL` in `backend/.env` and run:
+4. Click **Apply** and wait for the build. Render then shows the address of the site.
 
-```bash
-cd backend
-npm run db:import
-```
+## 3. Check it
+- `https://YOUR-ADDRESS/api/health` shows `{"success":true}`.
+- Log in, open Students, and check the number of students.
 
-This creates new tables and does not change existing ones. In production the server will not start on an empty database, so do this before deploying. After it, a local server with the same `DATABASE_URL` uses the live data; empty the value again to work on the local file.
-
-Create enrollment PINs on the live site, because PINs only work with the `JWT_SECRET` they were created with.
-
-### Step 1: Push Code to GitHub
-Ensure all recent changes in your repository (including this decoupled configuration) are committed and pushed to your remote GitHub repository.
-
-### Step 2: Create a New Web Service on Render
-1. Go to the [Render Dashboard](https://dashboard.render.com/) and click **New > Web Service**.
-2. Connect your GitHub account and select your `ukDroputretention` repository.
-3. Configure the following deployment parameters:
-   - **Name**: `gs-nyagatare-ews-backend` (or any custom name)
-   - **Environment**: `Node`
-   - **Region**: Select the region closest to your target audience (e.g., `Oregon (US West)` or `Frankfurt (EU)`)
-   - **Branch**: `main`
-   - **Root Directory**: `backend` *(⚠️ VERY IMPORTANT: This tells Render to compile and run only the backend codebase)*
-   - **Build Command**: `npm install`
-   - **Start Command**: `npm start`
-   - **Instance Type**: `Free`
-
-### Step 3: Add Environment Variables in Render
-In the **Environment** tab of your Render Web Service, add the following key-value pairs (copied from your backend's local `.env` file):
-
-| Key | Example Value | Description |
-| :--- | :--- | :--- |
-| `NODE_ENV` | `production` | Production environment flag |
-| `JWT_SECRET` | `(paste a long random value)` | Keep secure for session encryption |
-| `DATABASE_URL` | `postgresql://USER:PASSWORD@HOST/DATABASE?sslmode=require` | Your Postgres Neon connection URL |
-| `GROQ_API_KEY` | `(your Groq key)` | Active AI insights Groq engine key |
-
-4. Click **Create Web Service**. Render will now automatically fetch your code, configure the database pool, check the server health, and allocate a live URL like:
-   `https://gs-nyagatare-ews-backend.onrender.com`
-
----
-
-## 💻 Part 2: Connecting Your Local Frontend
-
-Once your backend is live on Render, your local frontend will communicate directly with the cloud.
-
-### Step 1: Update Your Local `.env` File
-Open the **.env** file located in the root of your local workspace directory and update the variables to point to your live Render URL:
-
-```ini
-# Vite Frontend Environment Variables
-# Point these directly to your live hosted Render Web Service
-
-VITE_API_URL=https://gs-nyagatare-ews-backend.onrender.com/api
-VITE_SOCKET_URL=https://gs-nyagatare-ews-backend.onrender.com
-```
-
-### Step 2: Run Only the Frontend Locally
-Since the backend is fully active and maintained in the cloud on Render:
-1. You **do not** need to open or run any terminal command inside the `backend` directory.
-2. In your local workspace terminal, simply boot up the frontend:
-   ```bash
-   npm run dev
-   ```
-3. Open your browser to `http://localhost:5173`. 
-   * The early warning dashboard will pull real statistics live from PostgreSQL in the cloud.
-   * Student self-enrollments will immediately persist in Neon.
-   * Real-time notifications will continue syncing reactively via Socket.io cloud webSockets.
+## Good to know
+- The free Render plan sleeps when nobody uses it, so the first visit can take about a minute.
+- If `backend/.env` has the same `DATABASE_URL`, a server on your computer uses the **live** data. Make the value empty to work on the local file instead. Do not run two servers on the same database at the same time.
+- Save a copy of the live data with `npm run db:export`. The file contains student data, so keep it private.
+- If you host the website at another address, for example on Vercel, set `FRONTEND_URL` on the server to that address.

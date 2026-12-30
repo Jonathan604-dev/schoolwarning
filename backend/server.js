@@ -2,6 +2,9 @@ import express from "express";
 import cors from "cors";
 import dotenv from "dotenv";
 import http from "http";
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { Server } from "socket.io";
 
 // Config & Middleware
@@ -50,7 +53,9 @@ const server = http.createServer(app);
 const allowedOrigins = [
   "http://localhost:5173",
   "http://localhost:3000",
-  "https://ukearlywarningsystem.vercel.app"
+  "https://ukearlywarningsystem.vercel.app",
+  // Only needed when the website is hosted at a different address from this server
+  ...(process.env.FRONTEND_URL || "").split(",").map((url) => url.trim().replace(/\/$/, "")).filter(Boolean)
 ];
 
 const corsOptions = {
@@ -109,6 +114,9 @@ app.options("*", cors(corsOptions));
 app.use(express.json({ limit: "15mb" }));
 app.use(express.urlencoded({ limit: "15mb", extended: true }));
 
+// Uptime check for the hosting service
+app.get("/api/health", (_req, res) => res.json({ success: true }));
+
 // Serve static uploads directory for profile avatars
 app.use("/uploads", express.static("uploads"));
 
@@ -156,6 +164,13 @@ app.use("/api", (req, res) => {
 });
 
 // Base Health Check Route
+// If the website was built (npm run build), serve it from this server too.
+const WEBSITE = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "dist");
+if (process.env.NODE_ENV === "production" && fs.existsSync(path.join(WEBSITE, "index.html"))) {
+  app.use(express.static(WEBSITE));
+  app.get(/^\/(?!api\/|uploads\/|socket\.io\/)/, (_req, res) => res.sendFile(path.join(WEBSITE, "index.html")));
+}
+
 app.get("/", (req, res) => {
   res.status(200).json({
     success: true,
