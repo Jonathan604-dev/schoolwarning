@@ -98,6 +98,17 @@ function StudentDetailSkeleton() {
   );
 }
 
+/** Contacts that belong to neither the father nor the mother, such as a guardian. */
+const guardianContacts = (s) => {
+  const rest = (combined, own, splitter) =>
+    String(combined || "").split(splitter).map((v) => v.trim())
+      .filter((v) => v && !own.some((o) => String(o || "").trim().toLowerCase() === v.toLowerCase()));
+  return {
+    guardianPhone: rest(s.parentPhone, [s.fatherPhone, s.motherPhone], /[/,;]/).join(" / "),
+    guardianEmail: rest(s.parentEmail, [s.fatherEmail, s.motherEmail], /[,;]/).join(", "),
+  };
+};
+
 export default function StudentDetail() {
   const { id } = useParams();
   const navigate = useNavigate();
@@ -129,6 +140,8 @@ export default function StudentDetail() {
   const [isEditOpen, setIsEditOpen] = useState(false);
   const [savingProfile, setSavingProfile] = useState(false);
   const [editForm, setEditForm] = useState({
+    guardianPhone: "",
+    guardianEmail: "",
     name: "",
     email: "",
     gender: "",
@@ -367,6 +380,7 @@ export default function StudentDetail() {
       motherName: student.motherName || "",
       motherPhone: student.motherPhone || "",
       motherEmail: student.motherEmail || "",
+      ...guardianContacts(student),
       district: student.district || "",
       sector: student.sector || "",
       cell: student.cell || "",
@@ -395,6 +409,8 @@ export default function StudentDetail() {
         motherName: editForm.motherName.trim(),
         motherPhone: editForm.motherPhone.trim(),
         motherEmail: editForm.motherEmail.trim(),
+        parentPhone: editForm.guardianPhone.trim(),
+        parentEmail: editForm.guardianEmail.trim(),
         district: editForm.district.trim(),
         sector: editForm.sector.trim(),
         cell: editForm.cell.trim(),
@@ -1470,6 +1486,22 @@ export default function StudentDetail() {
                     className="h-9 w-full rounded-lg border border-border bg-background px-3"
                   />
                 </div>
+              </div>
+
+              <div className="grid gap-3 sm:grid-cols-2">
+                {[["guardianPhone", "Other guardian's phone", "0788123456"], ["guardianEmail", "Other guardian's email", ""]].map(([key, label, hint]) => (
+                  <div key={key}>
+                    <label htmlFor={key} className="font-semibold text-foreground block mb-1">{label}</label>
+                    <input
+                      id={key}
+                      type="text"
+                      value={editForm[key]}
+                      placeholder={hint}
+                      onChange={(e) => setEditForm((f) => ({ ...f, [key]: e.target.value }))}
+                      className="h-9 w-full rounded-lg border border-border bg-background px-3"
+                    />
+                  </div>
+                ))}
               </div>
 
               <div className="border-t border-border pt-3 grid gap-3 sm:grid-cols-4">

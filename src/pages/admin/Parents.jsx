@@ -32,7 +32,7 @@ export default function Parents() {
 
   const [formData, setFormData] = useState({
     name: "",
-    phone: "+250 788 ",
+    phone: "",
     email: "",
     relationship: "Mother",
     residence: "Nyagatare Sector",
@@ -68,12 +68,12 @@ export default function Parents() {
     setEditingParent(null);
     setFormData({
       name: "",
-      phone: "+250 788 ",
+      phone: "",
       email: "",
       relationship: "Mother",
       residence: "Nyagatare Sector",
       preferredLanguage: "RW",
-      studentId: students[0]?.id || "",
+      studentId: "",
       smsConsent: true,
     });
     setIsModalOpen(true);
@@ -388,6 +388,7 @@ export default function Parents() {
                   <input
                     type="tel"
                     required
+                    placeholder="0788123456"
                     value={formData.phone}
                     onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
                     className="w-full rounded-md border border-border bg-background px-3 py-2 text-xs text-foreground"
@@ -405,6 +406,17 @@ export default function Parents() {
                     <option value="Guardian">Guardian</option>
                   </select>
                 </div>
+              </div>
+              <div className="space-y-1">
+                <label htmlFor="parent-email" className="text-xs font-semibold text-muted-foreground">Email (for email alerts)</label>
+                <input
+                  id="parent-email"
+                  type="email"
+                  value={formData.email}
+                  onChange={(e) => setFormData({ ...formData, email: e.target.value })}
+                  placeholder="parent@example.com"
+                  className="w-full rounded-md border border-border bg-background px-3 py-2 text-xs text-foreground"
+                />
               </div>
               <div className="grid grid-cols-2 gap-3">
                 <div className="space-y-1">
@@ -430,8 +442,9 @@ export default function Parents() {
                 </div>
               </div>
               <div className="space-y-1">
-                <label className="text-xs font-semibold text-muted-foreground">Link to Student</label>
+                <label className="text-xs font-semibold text-muted-foreground">Link to Student *</label>
                 <select
+                  required={!editingParent}
                   value={formData.studentId}
                   onChange={(e) => setFormData({ ...formData, studentId: e.target.value })}
                   className="w-full rounded-md border border-border bg-background px-3 py-2 text-xs text-foreground"

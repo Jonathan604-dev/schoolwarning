@@ -140,7 +140,7 @@ Distributed under the MIT License. See `LICENSE` for more information.
 * **Move classes up:** Admin > *Move Classes Up*. First start Term 1 of the new academic year, and make sure the next classes exist. Choose move, repeat or leave for each student. Every move can be undone.
 * **Absence messages:** when a teacher saves attendance, the parent of each absent student gets an SMS and an email. From the second day absent in the same term, the parent is asked to come to school. The attendance page shows live if each message was sent, and why not.
 * **Extra support:** the marks page and the Early Warnings page list students below the pass limit or falling fast, with the final exam mark they need.
-* **Parent contacts:** Admin > *Parents* > *Add parent contacts from a list* fills in a whole class from a CSV file.
+* **Parent contacts:** administrators and teachers (own classes only): *Parents* > *Add parent contacts from a list* fills in a whole class from a CSV file.
 * **Tests:** `cd backend && npm test` runs against temporary data and a fake SMS provider.
 * **Storage:** with `DATABASE_URL` empty, data is in `backend/.local-db.json`. With it set, the same data is in the PostgreSQL table `app_state`, and every feature works. The older tables are not used or changed (`STORAGE_MODE=relational` still runs the older, limited routes).
 * **Move data to PostgreSQL:** `cd backend && npm run db:import` (refuses to overwrite existing data). `npm run db:export` saves a copy to a private file. The database also keeps the last 14 daily backups in `app_state_backups`.

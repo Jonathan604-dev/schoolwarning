@@ -145,6 +145,17 @@ const passwordProblem = (password) => {
   return null;
 };
 
+/** Explains a phone or email that could never receive a message, or returns null. Only changed values are checked. */
+const contactProblem = (input = {}, current = {}) => {
+  const changed = (keys) => keys.filter((k) => input[k] && input[k] !== current[k]).map((k) => String(input[k]));
+  const badPhone = changed(["phone", "fatherPhone", "motherPhone", "parentPhone"])
+    .flatMap((v) => v.split(/[/,;]/)).map((v) => v.trim()).find((v) => v && !normalizePhone(v));
+  if (badPhone) return `"${badPhone}" is not a Rwandan mobile number. Use for example 0788123456.`;
+  const badEmail = changed(["email", "fatherEmail", "motherEmail", "parentEmail"])
+    .flatMap((v) => v.split(/[,;]/)).map((v) => v.trim()).find((v) => v && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v));
+  return badEmail ? `"${badEmail}" is not an email address.` : null;
+};
+
 let notificationWorker = null;
 
 /**
@@ -1067,6 +1078,14 @@ function emitChange(req, type, payload = {}) {
   const io = req.app?.get("io");
   if (io) io.emit("db_change", { type, ...payload });
 }
+
+/** An empty parent record for a student; the caller fills in the contacts. */
+const newParentRecord = (student, name) => ({
+  id: `par-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+  name: name || "Parent / Guardian", phone: "", email: "", relationship: "Parent", residence: "Nyagatare Sector",
+  preferredLanguage: "RW", smsConsent: true, studentId: student.id, studentName: student.name,
+  engagementStatus: "Registered", smsSentCount: 0, lastContacted: null, feedback: [],
+});
 
 /** Current account for a token, used by the auth middleware in JSON mode. */
 export const findLocalUser = (id) => readDb().users.find((u) => u.id === id) || null;
@@ -2359,6 +2378,8 @@ export function createLocalFallbackRouter({ io = null } = {}) {
     if (!name || !phone) {
       return res.status(400).json({ success: false, message: "Parent/Guardian name and phone are required." });
     }
+    const problem = contactProblem(req.body);
+    if (problem) return res.status(400).json({ success: false, message: problem });
     const student = db.students.find((s) => s.id === studentId);
     const parent = {
       id: `par-${Date.now()}`,
@@ -2382,6 +2403,7 @@ export function createLocalFallbackRouter({ io = null } = {}) {
       student.parentId = parent.id;
       student.parentName = parent.name;
       student.parentPhone = parent.phone;
+      if (parent.email) student.parentEmail = parent.email;
     }
     appendAuditLog(db, {
       user: req.user?.name || "School Administrator",
@@ -2396,7 +2418,7 @@ export function createLocalFallbackRouter({ io = null } = {}) {
     return res.status(201).json({ success: true, parent });
   });
   /** Fill in parent contacts for many students at once. Only the given values change. */
-  router.post("/parents/import", protect, authorize("CAMPUS_ADMIN", "SUPER_ADMIN"), (req, res) => {
+  router.post("/parents/import", protect, authorize("TEACHER", "CAMPUS_ADMIN", "SUPER_ADMIN"), (req, res) => {
     const rows = Array.isArray(req.body?.rows) ? req.body.rows : [];
     if (!rows.length || rows.length > 5000) {
       return res.status(400).json({ success: false, message: "The file has no rows to import." });
@@ -2412,7 +2434,9 @@ export function createLocalFallbackRouter({ io = null } = {}) {
       const fail = (message) => errors.push({ line: Number(row?.line) || i + 2, regNo, message });
       if (!phoneText && !email) { empty += 1; return; }
       const student = byRegNo.get(regNo.toLowerCase());
-      if (!student) return void fail("No student has this registration number.");
+      if (!student || !canTeacherAccessStudent(db, req.user, student.id)) {
+        return void fail(req.user.role === "TEACHER" ? "No student in your classes has this registration number." : "No student has this registration number.");
+      }
       const phones = phoneText.split(/[/,;]/).map((p) => p.trim()).filter(Boolean);
       const badPhone = phones.find((p) => !normalizePhone(p));
       if (badPhone) return void fail(`"${badPhone}" is not a Rwandan mobile number.`);
@@ -2420,11 +2444,7 @@ export function createLocalFallbackRouter({ io = null } = {}) {
 
       let parent = db.parents.find((p) => p.id === student.parentId || p.studentId === student.id);
       if (!parent) {
-        parent = {
-          id: `par-${Date.now()}-${i}`, name: name || "Parent / Guardian", phone: "", email: "", relationship: "Parent",
-          residence: "Nyagatare Sector", preferredLanguage: "RW", smsConsent: true, studentId: student.id, studentName: student.name,
-          engagementStatus: "Registered", smsSentCount: 0, lastContacted: null, feedback: [],
-        };
+        parent = newParentRecord(student, name);
         db.parents.unshift(parent);
       }
       student.parentId = parent.id;
@@ -2465,6 +2485,8 @@ export function createLocalFallbackRouter({ io = null } = {}) {
     const db = readDb();
     const parent = (db.parents || []).find((p) => p.id === req.params.id);
     if (!parent) return res.status(404).json({ success: false, message: "Parent/Guardian not found." });
+    const problem = contactProblem(req.body, parent);
+    if (problem) return res.status(400).json({ success: false, message: problem });
     const previousPhone = parent.phone;
     const previousEmail = parent.email;
     assignAllowed(parent, req.body, [
@@ -3327,6 +3349,8 @@ export function createLocalFallbackRouter({ io = null } = {}) {
       });
     }
 
+    const problem = contactProblem({ ...req.body, email: undefined });
+    if (problem) return res.status(400).json({ success: false, message: problem });
     const targetMod = db.modules.find((m) => m.id === modId);
     // The form sends 0 when nothing is known yet, so 0 means "not recorded".
     const attendanceVal = Number(req.body.attendance) || 0;
@@ -3466,6 +3490,9 @@ export function createLocalFallbackRouter({ io = null } = {}) {
         message: "Access denied: Cannot modify marks or records for unassigned students.",
       });
     }
+    const problem = contactProblem({ ...req.body, email: undefined }, s);
+    if (problem) return res.status(400).json({ success: false, message: problem });
+    const before = { ...s };
     const prevRisk = s.riskLevel;
     const metricsChanged =
       req.body.cat !== undefined ||
@@ -3508,16 +3535,31 @@ export function createLocalFallbackRouter({ io = null } = {}) {
       const mPhone = String(s.motherPhone || "").trim();
       const fEmail = String(s.fatherEmail || "").trim();
       const mEmail = String(s.motherEmail || "").trim();
-      s.parentPhones = Array.from(new Set([fPhone, mPhone, String(req.body.parentPhone || "").trim()].filter(Boolean)));
+      // Contacts that are not the father's or mother's (a guardian, or an imported list) stay unless they are edited.
+      const others = (combined, own, splitter) =>
+        String(combined || "").split(splitter).map((v) => v.trim()).filter((v) => v && !own.includes(v));
+      const guardianPhones = req.body.parentPhone !== undefined
+        ? others(req.body.parentPhone, [], /[/,;]/)
+        : others(before.parentPhone, [before.fatherPhone, before.motherPhone], /[/,;]/);
+      const guardianEmails = req.body.parentEmail !== undefined
+        ? others(req.body.parentEmail, [], /[,;]/)
+        : others(before.parentEmail, [before.fatherEmail, before.motherEmail].map((e) => String(e || "").toLowerCase()), /[,;]/);
+      s.parentPhones = Array.from(new Set([fPhone, mPhone, ...guardianPhones].filter(Boolean)));
       s.parentEmails = Array.from(
-        new Set([fEmail, mEmail, String(req.body.parentEmail || "").trim()].map((e) => e.toLowerCase()).filter((e) => e.includes("@")))
+        new Set([fEmail, mEmail, ...guardianEmails].map((e) => e.toLowerCase()).filter((e) => e.includes("@")))
       );
       if (req.body.parentName === undefined) {
         s.parentName = [fName, mName].filter(Boolean).join(" & ") || s.parentName || null;
       }
-      s.parentPhone = s.parentPhones.join(" / ") || s.parentPhone || "";
-      s.parentEmail = s.parentEmails.join(", ") || s.parentEmail || "";
-      const linkedParent = (db.parents || []).find((p) => p.id === s.parentId || p.studentId === s.id);
+      s.parentPhone = s.parentPhones.join(" / ");
+      s.parentEmail = s.parentEmails.join(", ");
+      if (!Array.isArray(db.parents)) db.parents = [];
+      let linkedParent = db.parents.find((p) => p.id === s.parentId || p.studentId === s.id);
+      if (!linkedParent && (s.parentPhone || s.parentEmail)) {
+        linkedParent = newParentRecord(s, s.parentName);
+        db.parents.unshift(linkedParent);
+        s.parentId = linkedParent.id;
+      }
       if (linkedParent) {
         linkedParent.name = s.parentName || linkedParent.name;
         linkedParent.fatherName = fName || null;

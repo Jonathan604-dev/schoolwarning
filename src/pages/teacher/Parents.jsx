@@ -20,6 +20,7 @@ import {
 import { Link } from "react-router-dom";
 import { toast } from "sonner";
 import { parentAPI } from "@/lib/api";
+import ContactImport from "@/components/shared/ContactImport";
 import { useStudentStore } from "@/stores/studentStore";
 import { useModuleStore } from "@/stores/moduleStore";
 import { useAuthStore } from "@/stores/authStore";
@@ -553,6 +554,8 @@ export default function TeacherParents() {
               </div>
             </div>
           </div>
+
+          <ContactImport students={students} />
 
           {/* Search & Filters */}
           <div className="rounded-xl border border-border bg-card p-4 shadow-xs flex flex-col lg:flex-row lg:items-center justify-between gap-3">

@@ -200,11 +200,33 @@ test("parent contacts can be imported for a whole class", async () => {
     { line: 4, regNo: "NOPE", parentName: "X", phone: "0788000556", email: "" },
     { line: 5, regNo: b.regNo, parentName: "", phone: "", email: "" },
   ];
-  assert.equal((await call("POST", "/parents/import", { token: teacher, body: { rows } })).status, 403);
+  const outsider = await call("POST", "/teachers", { token: admin, body: { name: "Other", email: "other@x.rw", phone: "1", password: "Chosen#2" } });
+  assert.equal(outsider.status, 201);
+  const denied = await call("POST", "/parents/import", { token: await login("other@x.rw", "Chosen#2"), body: { rows } });
+  assert.deepEqual([denied.saved, denied.errors.length], [0, 3], "teachers can only fill in their own classes");
   const res = await call("POST", "/parents/import", { token: admin, body: { rows } });
   assert.deepEqual([res.saved, res.empty, res.errors.map((e) => e.line)], [1, 1, [3, 4]]);
   await call("POST", "/parents/import", { token: admin, body: { rows: [{ regNo: a.regNo, parentName: "Mama A", phone: "0788000557" }] } });
   await mark(modules[0].id, "2031-07-01", { [a.id]: "absent" });
   await until(() => smsSent.some((m) => m.to.includes("+250788000557")) && emailsSent.some((m) => m.to === "mamaa@x.rw"), "message to the imported contact");
   assert.ok(!smsSent.some((m) => m.to.includes("+250788000555")), "the old number is replaced");
+});
+
+test("a contact added on the student page is kept, listed and checked", async () => {
+  const s = await addStudent("Contact Kid");
+  const edit = (body) => call("PUT", `/students/${s.id}`, { token: admin, body });
+  const phones = async () => (await call("GET", `/students/${s.id}`, { token: admin })).student.parentPhone;
+  assert.equal((await edit({ fatherPhone: "123" })).status, 400);
+  assert.equal((await call("POST", "/parents", { token: admin, body: { name: "X", phone: "+250 788 ", studentId: s.id } })).status, 400);
+
+  await call("POST", "/parents/import", { token: admin, body: { rows: [{ regNo: s.regNo, parentName: "Aunt", phone: "0788000661" }] } });
+  assert.equal((await edit({ fatherName: "Papa", fatherPhone: "0788000662", motherPhone: "" })).status, 200);
+  assert.match(await phones(), /0788000662.*788000661/, "the imported contact is kept");
+  await edit({ fatherPhone: "", parentPhone: "" });
+  assert.ok(!(await phones()), "a removed number is really removed");
+
+  const other = await addStudent("Direct Kid");
+  await call("PUT", `/students/${other.id}`, { token: admin, body: { motherName: "Mama D", motherPhone: "0788000663" } });
+  const { parents } = await call("GET", "/parents", { token: admin });
+  assert.equal(parents.filter((p) => p.studentId === other.id && p.phone === "0788000663").length, 1, "listed in the directory");
 });
