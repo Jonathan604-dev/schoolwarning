@@ -45,8 +45,8 @@ const averageAttendance = (students, digits) =>
   averageOf(students.filter((s) => s.attendanceRecorded !== false).map((s) => s.attendance), digits);
 const averageMarks = (students, digits) =>
   averageOf(students.filter((s) => s.marksRecorded !== false).map((s) => s.avgGrade), digits);
-const attendanceText = (s) => (s.attendanceRecorded === false ? "not recorded yet" : `${s.attendance}%`);
-const marksText = (s) => (s.marksRecorded === false ? "not recorded yet" : `${s.avgGrade}%`);
+const attendanceText = (s, missing = "not recorded yet") => (s.attendanceRecorded === false ? missing : `${s.attendance}%`);
+const marksText = (s, missing = "not recorded yet") => (s.marksRecorded === false ? missing : `${s.avgGrade}%`);
 
 /** A class with its teacher, size and averages. */
 const moduleSummary = (db, m) => {
@@ -203,11 +203,16 @@ const RW_SMS = {
     `G.S NYAGATARE: Turabamenyesha ko umwana wanyu ${name} atageze ku ishuri ku wa ${date}. Mwatumenyesha impamvu.`,
   summons: (name, date, days) =>
     `G.S NYAGATARE: Umwana wanyu ${name} yasibye ku wa ${date} (iminsi ${days} muri iki gihembwe). Turabasaba kuza ku ishuri gusobanura impamvu.`,
-  attendance: (name, rate) =>
-    `G.S NYAGATARE: Ubwitabire bw'umwana wanyu ${name} buri kuri ${rate}%. Turabasaba kumukurikirana no kuvugana n'ishuri.`,
-  marks: (name, rate) =>
-    `G.S NYAGATARE: Amanota y'umwana wanyu ${name} ari kuri ${rate}%. Turabasaba kumukurikirana no kuvugana n'umwarimu.`,
+  attendance: (name, className, rate, limit) =>
+    `G.S NYAGATARE: Umwana wanyu ${name} afite ubwitabire bwa ${rate}% muri ${className}, buri munsi ya ${limit}% ishuri risaba. Turabasaba kuvugana n'ishuri.`,
+  marks: (name, className, rate) =>
+    `G.S NYAGATARE: Umwana wanyu ${name} afite amanota ${rate}% muri ${className}. Turabasaba kumukurikirana no kuvugana n'umwarimu.`,
+  progress: (stu) =>
+    `G.S NYAGATARE: Umwana wanyu ${stu.name}: ubwitabire ${attendanceText(stu, "ntiburandikwa")}, amanota ${marksText(stu, "ntarandikwa")}. Turabasaba kuvugana n'umwarimu cyangwa ishuri.`,
 };
+
+const progressText = (stu) =>
+  `G.S NYAGATARE: Your child ${stu.name}: attendance ${attendanceText(stu)}, marks ${marksText(stu)}. Please contact the teacher or the school.`;
 
 // These were published in the source code, so nobody may use them again.
 const PUBLIC_PASSWORDS = ["Admin@123", "Teach@123"];
@@ -246,6 +251,8 @@ let notificationWorker = null;
 /**
  * Queue SMS/email to a student's parents. Nothing is sent here: the background
  * worker delivers after the request has saved, and holds SMS during quiet hours.
+ * Every message carries Kinyarwanda and English. Text typed by staff in English only
+ * gets a Kinyarwanda line asking the parent to contact the school.
  * Pass alertKey + repeatAfterDays to avoid repeating the same alert on every save.
  */
 async function dispatchParentIssueAlerts(
@@ -254,6 +261,7 @@ async function dispatchParentIssueAlerts(
     student,
     parentRecord = null,
     subject,
+    subjectRw = "Ubutumwa bw'ishuri",
     message,
     messageRw = null,
     details = "",
@@ -285,13 +293,9 @@ async function dispatchParentIssueAlerts(
   const phones = Array.from(new Set(contacts.phones.map(normalizePhone).filter(Boolean)));
   const { emails } = contacts;
   const studentName = student?.name || linkedParent?.studentName || "Learner";
-  const language = linkedParent?.preferredLanguage || cfg.defaultSmsLanguage;
-  let smsText = message;
-  if (messageRw && language === "RW") smsText = messageRw;
-  else if (messageRw && language === "EN_RW") smsText = `${messageRw}\n${message}`;
-
-  // Email has room for both languages and the details.
-  const emailText = [messageRw, message, details].filter(Boolean).join("\n\n");
+  const kinyarwanda = messageRw || RW_SMS.contact(studentName);
+  const smsText = `${kinyarwanda}\n${message}`;
+  const emailText = [kinyarwanda, message, details].filter(Boolean).join("\n\n");
 
   const enqueue = (channel, recipients, configured, text) => {
     db.notificationLogs.unshift({
@@ -304,6 +308,7 @@ async function dispatchParentIssueAlerts(
       parentName: linkedParent?.name || student?.parentName || "Parent / Guardian",
       recipients,
       subject,
+      subjectRw,
       message: text,
       alertKey: configured ? alertKey : null,
       absenceDate: absenceDate || undefined,
@@ -1052,8 +1057,8 @@ function readDb() {
     const parsed = JSON.parse(text);
     let changed = false;
     if (upgradeSavedData(parsed)) {
-      // Drop settings that never did anything. Messages went out in Kinyarwanda, so keep that.
-      parsed.systemSettings = { ...DEFAULT_SYSTEM_SETTINGS, ...cleanSettings({ ...parsed.systemSettings, defaultSmsLanguage: "RW" }) };
+      // Drop settings that never did anything.
+      parsed.systemSettings = { ...DEFAULT_SYSTEM_SETTINGS, ...cleanSettings(parsed.systemSettings) };
       changed = true;
     }
     if (!Array.isArray(parsed.auditLogs)) {
@@ -2329,7 +2334,7 @@ export function createLocalFallbackRouter({ io = null } = {}) {
   router.post("/settings/test-sms", protect, authorize("SUPER_ADMIN"), async (req, res) => {
     const phone = normalizePhone(req.body?.phone);
     if (!phone) return res.status(400).json({ success: false, message: "Enter a valid Rwandan mobile number." });
-    const result = await sendSms([phone], "G.S NYAGATARE: test message from the Early Warning System.");
+    const result = await sendSms([phone], "G.S NYAGATARE: Ubu ni ubutumwa bw'igerageza.\nG.S NYAGATARE: This is a test message.");
     if (!result.ok) return res.status(422).json({ success: false, message: result.error });
     return res.status(200).json({ success: true, message: `Test SMS accepted by the provider for ${phone}.` });
   });
@@ -2337,7 +2342,7 @@ export function createLocalFallbackRouter({ io = null } = {}) {
     const email = String(req.body?.email || "").trim();
     if (!email.includes("@")) return res.status(400).json({ success: false, message: "Enter a valid email address." });
     if (!isEmailConfigured()) return res.status(422).json({ success: false, message: "Email provider is not configured." });
-    const result = await sendParentIssueEmail({ toEmails: [email], issueTitle: "Test message", issueDetails: "Test from the Early Warning System.", replyTo: settingsOf(readDb()).emailReplyTo });
+    const result = await sendParentIssueEmail({ toEmails: [email], issueTitle: "Test message", issueTitleRw: "Ubutumwa bw'igerageza", issueDetails: "Ubu ni ubutumwa bw'igerageza.\n\nThis is a test message.", replyTo: settingsOf(readDb()).emailReplyTo });
     if (!result.sent.length) return res.status(422).json({ success: false, message: result.error || "The email provider rejected the message." });
     return res.status(200).json({ success: true, message: `Test email accepted for ${email}.` });
   });
@@ -2580,7 +2585,7 @@ export function createLocalFallbackRouter({ io = null } = {}) {
     const student = db.students.find((s) => s.id === parent.studentId) || null;
     const msgText =
       req.body?.message ||
-      `G.S NYAGATARE update regarding ${parent.studentName}: please contact the school office or class teacher for follow-up.`;
+      `G.S NYAGATARE: Please contact the school about your child ${parent.studentName}.`;
     const subjectText = req.body?.subject || "School Parent Alert";
 
     const dispatched = await dispatchParentIssueAlerts(db, {
@@ -2588,6 +2593,7 @@ export function createLocalFallbackRouter({ io = null } = {}) {
       parentRecord: parent,
       subject: subjectText,
       message: msgText,
+      messageRw: String(req.body?.messageRw || "").trim() || null,
       actorName: req.user?.name || "School Staff",
       actorRole: req.user?.role || "TEACHER",
       ipAddress: req.ip || "127.0.0.1",
@@ -3620,9 +3626,10 @@ export function createLocalFallbackRouter({ io = null } = {}) {
         await dispatchParentIssueAlerts(db, {
           student: s,
           subject: `Academic / Performance Alert (${s.riskLevel} Risk)`,
-          messageRw: RW_SMS.marks(s.name, s.avgGrade),
+          subjectRw: "Uko umwana wanyu yiga",
+          messageRw: RW_SMS.progress(s),
           alertKey: "performance",
-          message: `Academic assessment update for ${s.name}: Current Attendance ${s.attendance}%, Average Marks ${s.avgGrade}%. ${r.analysis.description}`,
+          message: progressText(s),
           actorName: req.user?.name || "Class Teacher",
           actorRole: req.user?.role || "TEACHER",
           ipAddress: req.ip || "127.0.0.1",
@@ -3691,16 +3698,10 @@ export function createLocalFallbackRouter({ io = null } = {}) {
       dispatched = await dispatchParentIssueAlerts(db, {
         student: s,
         subject: `Early Warning Alert (${s.riskLevel} Risk)`,
-        messageRw: note
-          ? null
-          : s.marksRecorded !== false && s.avgGrade < passMarkOf(db)
-            ? RW_SMS.marks(s.name, s.avgGrade)
-            : s.attendanceRecorded !== false
-              ? RW_SMS.attendance(s.name, s.attendance)
-              : RW_SMS.contact(s.name),
+        subjectRw: "Uko umwana wanyu yiga",
+        messageRw: note ? null : RW_SMS.progress(s),
         message:
-          note ||
-          `G.S NYAGATARE notice for ${s.name}: Attendance is ${attendanceText(s)} and Average Marks are ${marksText(s)}. Please contact your child's teacher or school office for support.`,
+          note || progressText(s),
         actorName: req.user?.name || "Class Teacher",
         actorRole: req.user?.role || "TEACHER",
         ipAddress: req.ip || "127.0.0.1",
@@ -4041,11 +4042,14 @@ export function createLocalFallbackRouter({ io = null } = {}) {
           subject: summons
             ? `Please come to school: ${stu.name} was absent ${days.length} days`
             : `${stu.name} was absent on ${date}`,
+          subjectRw: summons
+            ? `Turabasaba kuza ku ishuri: ${stu.name} yasibye iminsi ${days.length}`
+            : `${stu.name} ntiyageze ku ishuri ku wa ${date}`,
           messageRw: summons ? RW_SMS.summons(stu.name, date, days.length) : RW_SMS.absence(stu.name, date),
           message: summons
             ? `G.S NYAGATARE: Your child ${stu.name} was absent on ${date} (${days.length} days this term). Please come to school to explain why.`
             : `G.S NYAGATARE: Your child ${stu.name} was absent from school on ${date}. Please tell us the reason.`,
-          details: summons ? `Absent on: ${days.join(", ")}` : "",
+          details: summons ? `Iminsi yasibye / Absent on: ${days.join(", ")}` : "",
           absenceDate: date,
           // Several subjects can mark the same day; the parent needs one message.
           alertKey: `absence:${date}`,
@@ -4081,9 +4085,10 @@ export function createLocalFallbackRouter({ io = null } = {}) {
         const disp = await dispatchParentIssueAlerts(db, {
           ...who,
           subject: `Attendance Alert (${own.attendance}%)`,
-          messageRw: RW_SMS.attendance(stu.name, own.attendance),
+          subjectRw: `Ubwitabire (${own.attendance}%)`,
+          messageRw: RW_SMS.attendance(stu.name, className, own.attendance, Number(cfg.attendanceLimit || 80)),
           alertKey: `attendance:${moduleId}`,
-          message: `G.S NYAGATARE: Your child ${stu.name} has ${own.attendance}% attendance in ${className}, below the school limit of ${Number(cfg.attendanceLimit || 80)}%.`,
+          message: `G.S NYAGATARE: Your child ${stu.name} has ${own.attendance}% attendance in ${className}, below the school limit of ${Number(cfg.attendanceLimit || 80)}%. Please contact the school.`,
         });
         if (disp.smsDispatched || disp.emailDispatched) alertsTriggered += 1;
       }
@@ -4446,9 +4451,10 @@ export function createLocalFallbackRouter({ io = null } = {}) {
         const disp = await dispatchParentIssueAlerts(db, {
           student: stu,
           subject: `Academic Marks Alert (${modObj?.code || moduleId})`,
-          messageRw: RW_SMS.marks(stu.name, own.avgGrade),
+          subjectRw: `Amanota (${modObj?.code || moduleId})`,
+          messageRw: RW_SMS.marks(stu.name, modObj?.name || moduleId, own.avgGrade),
           alertKey: `marks:${moduleId}`,
-          message: `G.S NYAGATARE marks update for ${stu.name} in ${modObj?.name || moduleId}: Overall marks ${own.avgGrade}%.`,
+          message: `G.S NYAGATARE: Your child ${stu.name} has ${own.avgGrade}% in ${modObj?.name || moduleId}. Please follow up and contact the teacher.`,
           actorName,
           actorRole,
           ipAddress,

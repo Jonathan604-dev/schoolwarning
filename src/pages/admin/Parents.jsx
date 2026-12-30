@@ -36,7 +36,6 @@ export default function Parents() {
     email: "",
     relationship: "Mother",
     residence: "Nyagatare Sector",
-    preferredLanguage: "",
     studentId: "",
     smsConsent: true,
   });
@@ -72,7 +71,6 @@ export default function Parents() {
       email: "",
       relationship: "Mother",
       residence: "Nyagatare Sector",
-      preferredLanguage: "",
       studentId: "",
       smsConsent: true,
     });
@@ -87,7 +85,6 @@ export default function Parents() {
       email: p.email || "",
       relationship: p.relationship || "Parent",
       residence: p.residence || "Nyagatare Sector",
-      preferredLanguage: p.preferredLanguage || "",
       studentId: p.studentId || "",
       smsConsent: p.smsConsent !== false,
     });
@@ -150,9 +147,7 @@ export default function Parents() {
 
   const handleSendSms = async (p) => {
     try {
-      const res = await parentAPI.sendSms(p.id, {
-        message: `G.S NYAGATARE Early Warning Update for ${p.studentName}. Please review attendance/marks or contact school.`,
-      });
+      const res = await parentAPI.sendSms(p.id);
       if (res?.success) {
         toast.success(res.message);
         loadData();
@@ -279,7 +274,7 @@ export default function Parents() {
                     <td className="px-4 py-3">
                       <div className="font-semibold text-foreground">{p.name}</div>
                       <div className="text-[11px] text-muted-foreground">
-                        {p.relationship} • SMS language: {p.preferredLanguage || "school default"}
+                        {p.relationship}
                       </div>
                     </td>
                     <td className="px-4 py-3 text-xs">
@@ -428,19 +423,6 @@ export default function Parents() {
                     onChange={(e) => setFormData({ ...formData, residence: e.target.value })}
                     className="w-full rounded-md border border-border bg-background px-3 py-2 text-xs text-foreground"
                   />
-                </div>
-                <div className="space-y-1">
-                  <label className="text-xs font-semibold text-muted-foreground">SMS Language</label>
-                  <select
-                    value={formData.preferredLanguage}
-                    onChange={(e) => setFormData({ ...formData, preferredLanguage: e.target.value })}
-                    className="w-full rounded-md border border-border bg-background px-3 py-2 text-xs text-foreground"
-                  >
-                    <option value="">School default</option>
-                    <option value="RW">Kinyarwanda</option>
-                    <option value="EN">English</option>
-                    <option value="EN_RW">Bilingual (RW/EN)</option>
-                  </select>
                 </div>
               </div>
               <div className="space-y-1">

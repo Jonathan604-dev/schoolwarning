@@ -158,16 +158,8 @@ export default function Settings() {
 
           <div className="grid gap-3 sm:grid-cols-2">
             <div className="space-y-1">
-              <label className="text-xs font-semibold text-foreground">Message language when a parent has not chosen one</label>
-              <select
-                value={settings.defaultSmsLanguage}
-                onChange={(e) => set("defaultSmsLanguage")(e.target.value)}
-                className="w-full rounded-md border border-border bg-background px-3 py-2 text-xs text-foreground"
-              >
-                <option value="EN_RW">Bilingual (Kinyarwanda + English)</option>
-                <option value="RW">Kinyarwanda Only</option>
-                <option value="EN">English Only</option>
-              </select>
+              <span className="text-xs font-semibold text-foreground">Message language</span>
+              <p className="text-xs text-muted-foreground">Every SMS and email is sent in Kinyarwanda and English.</p>
             </div>
             <div className="space-y-1">
               <div className="flex items-center justify-between gap-2">

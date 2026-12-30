@@ -117,7 +117,9 @@ test("absence: first day informs the parent, more days ask them to come", async 
   // Friday, then Monday of the next week.
   await mark(m1.id, "2031-03-07", { [s.id]: "absent", [lonely.id]: "absent" });
   await until(() => sms().length === 1 && mails().length === 1, "first absence SMS and email");
-  assert.match(sms()[0].message, /atageze ku ishuri ku wa 2031-03-07/);
+  assert.match(sms()[0].message, /atageze ku ishuri ku wa 2031-03-07[^]*\n[^]*was absent from school on 2031-03-07/);
+  assert.match(mails()[0].message, /atageze ku ishuri/);
+  assert.match(mails()[0].subject, /ntiyageze ku ishuri.* \/ .*was absent/);
   assert.match(mails()[0].message, /was absent from school on 2031-03-07/);
   assert.doesNotMatch(mails()[0].message, /come to school/);
 
@@ -129,9 +131,10 @@ test("absence: first day informs the parent, more days ask them to come", async 
   const again = await mark(m1.id, "2031-03-10", { [s.id]: "absent" });
   assert.equal(again.summonsTriggered, 1);
   await until(() => sms().length === 2 && mails().length === 2, "come to school messages");
-  assert.match(sms()[1].message, /iminsi 2 muri iki gihembwe.*kuza ku ishuri/);
+  assert.match(sms()[1].message, /iminsi 2 muri iki gihembwe.*kuza ku ishuri[^]*Please come to school/);
   assert.match(mails()[1].message, /Please come to school to explain why/);
-  assert.ok(sms()[1].message.length <= 160, "fits in one SMS");
+  // 459 plain characters are three SMS parts; one accent or curly quote would make it cost more.
+  assert.ok(sms().every((m) => m.message.length <= 459 && /^[\x20-\x7e\n]*$/.test(m.message)), "two languages fit in three SMS parts");
 
   await mark(m2.id, "2031-03-10", { [s.id]: "absent" });
   await mark(m1.id, "2031-03-11", { [s.id]: "present" });

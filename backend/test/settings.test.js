@@ -181,6 +181,9 @@ test("messages that could not be sent are listed with the reason", async () => {
   const list = await call("GET", "/notifications?status=not_configured", { token: admin });
   assert.ok(list.messages.some((m) => m.studentName === "Message Case" && m.channel === "SMS"));
   assert.equal(list.delivery.smsReady, false);
+  await call("POST", `/students/${student.id}/review-warning`, { token: admin, body: { notifyParent: true } });
+  const review = (await call("GET", "/notifications?status=not_configured", { token: admin })).messages.find((m) => /attendance not recorded yet/.test(m.message));
+  assert.match(review.message, /ubwitabire ntiburandikwa, amanota ntarandikwa/, "missing results are explained in both languages");
   assert.equal((await call("GET", "/notifications", { token: teacher })).status, 403);
 });
 

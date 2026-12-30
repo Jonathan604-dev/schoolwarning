@@ -179,7 +179,7 @@ export default function TeacherParents() {
 
   // Modals & submission states
   const [alertTarget, setAlertTarget] = useState(null);
-  const [alertForm, setAlertForm] = useState({ subject: "", message: "" });
+  const [alertForm, setAlertForm] = useState({ subject: "", message: "", messageRw: "" });
   const [sendingAlert, setSendingAlert] = useState(false);
 
   const [replyTarget, setReplyTarget] = useState(null);
@@ -314,29 +314,30 @@ export default function TeacherParents() {
 
   const openAlertComposer = (p) => {
     const stu = studentById.get(p.studentId);
-    const metrics = stu
-      ? ` (Attendance: ${percent(attendanceOf(stu), "not recorded yet")}, Marks: ${percent(marksOf(stu), "not recorded yet")})`
-      : "";
+    const attendance = stu ? attendanceOf(stu) : null;
+    const marks = stu ? marksOf(stu) : null;
     setAlertTarget(p);
     setAlertForm({
       subject: `Student Progress & Attendance Update — ${p.studentName}`,
-      message: `Hello ${p.name}, this is ${user?.name || "the class teacher"} at G.S. Nyagatare sharing an update regarding ${p.studentName}${metrics}. Please reach out if you would like to discuss support steps.`,
+      messageRw: `G.S NYAGATARE: Umwana wanyu ${p.studentName}: ubwitabire ${percent(attendance, "ntiburandikwa")}, amanota ${percent(marks, "ntarandikwa")}. Turabasaba kuvugana n'umwarimu cyangwa ishuri.`,
+      message: `G.S NYAGATARE: Your child ${p.studentName}: attendance ${percent(attendance, "not recorded yet")}, marks ${percent(marks, "not recorded yet")}. Please contact the teacher or the school.`,
     });
   };
 
   const handleSendAlert = async (e) => {
     e.preventDefault();
-    if (!alertTarget || !alertForm.message.trim()) return;
+    if (!alertTarget || !alertForm.message.trim() || !alertForm.messageRw.trim()) return;
     setSendingAlert(true);
     try {
       const res = await parentAPI.sendSms(alertTarget.id, {
         subject: alertForm.subject.trim() || undefined,
         message: alertForm.message.trim(),
+        messageRw: alertForm.messageRw.trim(),
       });
       if (res?.success) {
         toast.success(res.message);
         setAlertTarget(null);
-        setAlertForm({ subject: "", message: "" });
+        setAlertForm({ subject: "", message: "", messageRw: "" });
         syncAll({ silent: true, bustCache: true });
       } else {
         toast.error(res?.message || "Failed to dispatch parent alert.");
@@ -647,7 +648,6 @@ export default function TeacherParents() {
                                 {p.studentName}
                               </Link>
                               {stu?.courseCode ? ` • ${stu.courseCode}` : ""}
-                              {p.preferredLanguage ? ` • ${p.preferredLanguage}` : ""}
                             </p>
                           </div>
                         </div>
@@ -812,10 +812,24 @@ export default function TeacherParents() {
                 />
               </div>
               <div className="space-y-1">
-                <label className="text-xs font-semibold text-muted-foreground">
-                  Message *
+                <label htmlFor="alert-rw" className="text-xs font-semibold text-muted-foreground">
+                  Message in Kinyarwanda *
                 </label>
                 <textarea
+                  id="alert-rw"
+                  rows={4}
+                  required
+                  value={alertForm.messageRw}
+                  onChange={(e) => setAlertForm({ ...alertForm, messageRw: e.target.value })}
+                  className="w-full rounded-md border border-border bg-background px-3 py-2 text-xs text-foreground resize-none"
+                />
+              </div>
+              <div className="space-y-1">
+                <label htmlFor="alert-en" className="text-xs font-semibold text-muted-foreground">
+                  Message in English *
+                </label>
+                <textarea
+                  id="alert-en"
                   rows={4}
                   required
                   value={alertForm.message}

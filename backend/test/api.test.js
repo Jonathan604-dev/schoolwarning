@@ -179,7 +179,8 @@ test("SMS: language, no repeats, and consent", async () => {
 
   await saveMarks("T1");
   await until(() => mine().length === 1, "first SMS");
-  assert.match(mine()[0].message, /Amanota/, "Kinyarwanda by default");
+  const both = (text) => /Umwana wanyu Sms Child|umwana wanyu Sms Child/.test(text);
+  assert.match(mine()[0].message, /amanota 20%[^]*\n[^]*has 20% in/, "Kinyarwanda and English");
   await saveMarks("T2");
   await new Promise((r) => setTimeout(r, 800));
   assert.equal(mine().length, 1, "same alert is not repeated");
@@ -187,6 +188,11 @@ test("SMS: language, no repeats, and consent", async () => {
   const send = () => call("POST", `/parents/${s.parentId}/sms`, { token: admin, body: { message: "Hello" } });
   assert.equal((await send()).notifiedPhones.length, 1);
   await until(() => mine().length === 2, "manual SMS");
+  assert.ok(both(mine()[1].message) && /\nHello$/.test(mine()[1].message), "typed English still gets a Kinyarwanda line");
+  await call("PUT", `/parents/${s.parentId}`, { token: admin, body: { preferredLanguage: "EN" } });
+  await call("POST", `/parents/${s.parentId}/sms`, { token: admin, body: { message: "Good work", messageRw: "Yakoze neza" } });
+  await until(() => mine().length === 3, "SMS typed in both languages");
+  assert.equal(mine()[2].message, "Yakoze neza\nGood work", "the portal language does not remove one");
   await call("PUT", `/parents/${s.parentId}`, { token: admin, body: { phone: "0788000999" } });
   assert.deepEqual((await send()).notifiedPhones, ["+250788000999"], "the old number is no longer used");
   await call("PUT", `/parents/${s.parentId}`, { token: admin, body: { smsConsent: false } });

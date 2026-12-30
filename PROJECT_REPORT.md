@@ -110,7 +110,7 @@ The system defines core user personas at **G.S NYAGATARE Secondary School**, eac
 * **Key Tasks:**
   * Viewing each child's attendance, marks by subject, and results by term.
   * Explaining an absence, asking for a meeting, or writing to the school.
-  * Choosing the language (Kinyarwanda or English) and whether to receive SMS.
+  * Choosing the language of the portal (Kinyarwanda or English) and whether to receive SMS.
 
 ### 🎓 5. Student Enrollment
 * **Target Audience:** Enrolled students of G.S NYAGATARE.
@@ -593,7 +593,7 @@ const pool = new Pool({
 ## 2.7 SMS Notifications
 When a teacher saves attendance or marks, the system decides whether parents should be told. Messages are placed in a queue and sent in the background through **Africa's Talking**, so teachers do not wait.
 
-* **Language:** Kinyarwanda, English, or both, as the parent prefers.
+* **Language:** every SMS and email is sent in both Kinyarwanda and English.
 * **Consent:** a parent who has not agreed receives no SMS.
 * **Quiet hours:** SMS wait during the night (21:00 to 06:30 Kigali time by default).
 * **No repeats:** the same low-attendance or low-marks alert is not sent again within 7 days.

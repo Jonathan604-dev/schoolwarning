@@ -35,6 +35,7 @@ export const createNotificationWorker = ({ update, getConfig, onChange }) => {
       parentName: job.parentName,
       studentName: job.studentName,
       issueTitle: job.subject,
+      issueTitleRw: job.subjectRw,
       issueDetails: job.message,
       replyTo: cfg.emailReplyTo,
     });

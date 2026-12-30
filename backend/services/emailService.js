@@ -136,6 +136,7 @@ export const sendParentIssueEmail = async ({
   parentName = "Parent / Guardian",
   studentName = "Student",
   issueTitle = "Student Academic / Attendance Notice",
+  issueTitleRw = "Ubutumwa bw'ishuri",
   issueDetails = "",
   attendance,
   avgGrade,
@@ -156,16 +157,16 @@ export const sendParentIssueEmail = async ({
   let error = "";
   for (const toEmail of uniqueEmails) {
     const plainTextMessage = [
-      `Dear ${parentName},`,
+      `Muraho / Dear ${parentName},`,
       ``,
-      `G.S NYAGATARE Early Warning & Parental Involvement System Notice for ${studentName}:`,
-      `Issue: ${issueTitle}`,
-      issueDetails ? `Details: ${issueDetails}` : "",
-      attendance !== undefined ? `Current Attendance: ${attendance}%` : "",
-      avgGrade !== undefined ? `Current Average Marks: ${avgGrade}%` : "",
+      `Umunyeshuri / Student: ${studentName}`,
+      `${issueTitleRw} / ${issueTitle}`,
+      issueDetails,
+      attendance !== undefined ? `Ubwitabire / Attendance: ${attendance}%` : "",
+      avgGrade !== undefined ? `Amanota / Marks: ${avgGrade}%` : "",
       ``,
-      `Please contact your child's Class Teacher or the Head Teacher (+250 788 100 100) for follow-up.`,
-      `Best regards,`,
+      `Mwavugana n'umwarimu cyangwa umuyobozi w'ishuri (+250 788 100 100).`,
+      `Please contact the class teacher or the Head Teacher (+250 788 100 100).`,
       `G.S NYAGATARE Administration`,
     ]
       .filter(Boolean)
@@ -176,17 +177,17 @@ export const sendParentIssueEmail = async ({
         <div style="max-width:600px; margin:0 auto; background:#fff; border-radius:12px; border:1px solid #e2e8f0; overflow:hidden;">
           <div style="background:#08439E; color:#fff; padding:20px 24px; border-bottom:4px solid #059669;">
             <div style="font-size:11px; text-transform:uppercase; letter-spacing:1px; opacity:0.85;">Groupe Scolaire Nyagatare (G.S NYAGATARE)</div>
-            <div style="font-size:18px; font-weight:700; margin-top:4px;">${escapeHtml(issueTitle)}</div>
+            <div style="font-size:18px; font-weight:700; margin-top:4px;">${escapeHtml(`${issueTitleRw} / ${issueTitle}`)}</div>
           </div>
           <div style="padding:24px;">
-            <p style="font-size:14px;">Dear <strong>${escapeHtml(parentName)}</strong>,</p>
-            <p style="font-size:14px; line-height:1.6;">This notice concerns learner <strong>${escapeHtml(studentName)}</strong>:</p>
+            <p style="font-size:14px;">Muraho / Dear <strong>${escapeHtml(parentName)}</strong>,</p>
+            <p style="font-size:14px; line-height:1.6;">Umunyeshuri / Student: <strong>${escapeHtml(studentName)}</strong></p>
             <div style="background:#f1f5f9; border-left:4px solid #059669; padding:12px 16px; border-radius:6px; margin:16px 0; font-size:13px; white-space:pre-line;">
               ${escapeHtml(issueDetails || issueTitle)}
             </div>
             ${
               attendance !== undefined || avgGrade !== undefined
-                ? `<p style="font-size:13px; color:#475569;">Attendance: <strong>${attendance ?? "—"}%</strong> &bull; Average Marks: <strong>${avgGrade ?? "—"}%</strong></p>`
+                ? `<p style="font-size:13px; color:#475569;">Ubwitabire / Attendance: <strong>${attendance ?? "—"}%</strong> &bull; Amanota / Marks: <strong>${avgGrade ?? "—"}%</strong></p>`
                 : ""
             }
             <p style="font-size:12px; color:#64748b; margin-top:20px;">Together for a Better Future &bull; G.S NYAGATARE, Nyagatare District</p>
@@ -206,7 +207,7 @@ export const sendParentIssueEmail = async ({
           user_id: process.env.EMAILJS_PUBLIC_KEY,
           accessToken: process.env.EMAILJS_PRIVATE_KEY,
           template_params: {
-            subject: `G.S NYAGATARE Alert (${studentName}): ${issueTitle}`,
+            subject: `G.S NYAGATARE (${studentName}): ${issueTitleRw} / ${issueTitle}`,
             to_name: parentName,
             to_email: toEmail,
             student_name: studentName,
