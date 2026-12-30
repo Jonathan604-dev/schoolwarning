@@ -96,6 +96,9 @@ export const authAPI = {
 };
 
 export const studentAPI = {
+  generateEnrollmentPins: async (options = {}) => {
+    return request("/students/enrollment-pins", { method: "POST", body: JSON.stringify(options) });
+  },
   getAll: async (filters = {}) => {
     const params = new URLSearchParams();
     if (filters.search) params.append("search", filters.search);
@@ -445,6 +448,9 @@ export const parentAPI = {
       body: JSON.stringify(payload),
     });
   },
+  createAccount: async (id) => {
+    return request(`/parents/${id}/account`, { method: "POST" });
+  },
   addFeedback: async (id, message) => {
     return request(`/parents/${id}/feedback`, {
       method: "POST",
@@ -457,6 +463,13 @@ export const parentAPI = {
       body: JSON.stringify({ message }),
     });
   },
+};
+
+export const parentPortalAPI = {
+  getOverview: () => request("/parent-portal/overview"),
+  getChild: (id) => request(`/parent-portal/children/${id}`),
+  sendMessage: (data) => request("/parent-portal/messages", { method: "POST", body: JSON.stringify(data) }),
+  updatePreferences: (data) => request("/parent-portal/preferences", { method: "PUT", body: JSON.stringify(data) }),
 };
 
 export const logsAPI = {

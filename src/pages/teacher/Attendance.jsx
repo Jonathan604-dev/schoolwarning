@@ -2095,7 +2095,7 @@ export default function Attendance() {
                           )}
                         </div>
                         <div className="text-[10px] text-muted-foreground mt-0.5">
-                          {ns.smsDispatched ? `SMS: ${ns.phones.join(", ")}` : "No parent phone"} &bull;{" "}
+                          {ns.smsDispatched ? `SMS: ${ns.phones.join(", ")}` : "SMS not sent"} &bull;{" "}
                           {ns.emailDispatched ? `Email: ${ns.emails.join(", ")}` : "No parent email"}
                         </div>
                       </div>

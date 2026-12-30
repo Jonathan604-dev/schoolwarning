@@ -114,6 +114,9 @@ export const sendAbsenceEmail = async (toEmail, studentName, moduleName, date) =
   }
 };
 
+export const isEmailConfigured = () =>
+  Boolean(process.env.EMAILJS_SERVICE_ID && process.env.EMAILJS_TEMPLATE_ID && process.env.EMAILJS_PUBLIC_KEY);
+
 /**
  * Sends a student-issue notification email to all registered parent emails (father & mother).
  */
@@ -135,11 +138,7 @@ export const sendParentIssueEmail = async ({
   );
   if (uniqueEmails.length === 0) return { attempted: [], sent: [] };
 
-  const hasEmailJsConfig = Boolean(
-    process.env.EMAILJS_SERVICE_ID &&
-      process.env.EMAILJS_TEMPLATE_ID &&
-      process.env.EMAILJS_PUBLIC_KEY
-  );
+  if (!isEmailConfigured()) return { attempted: uniqueEmails, sent: [] };
 
   const sent = [];
   for (const toEmail of uniqueEmails) {
@@ -183,16 +182,11 @@ export const sendParentIssueEmail = async ({
       </div>
     `;
 
-    if (!hasEmailJsConfig) {
-      console.log(`[PARENT EMAIL QUEUED] -> ${toEmail} | ${studentName}: ${issueTitle}`);
-      sent.push(toEmail);
-      continue;
-    }
-
     try {
       const response = await fetch("https://api.emailjs.com/api/v1.0/email/send", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
+        signal: AbortSignal.timeout(15000),
         body: JSON.stringify({
           service_id: process.env.EMAILJS_SERVICE_ID,
           template_id: process.env.EMAILJS_TEMPLATE_ID,

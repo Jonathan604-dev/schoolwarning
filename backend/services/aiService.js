@@ -18,6 +18,7 @@ export const callGroq = async (messages, options = {}) => {
   try {
     const response = await fetch(GROQ_API_URL, {
       method: "POST",
+      signal: AbortSignal.timeout(15000),
       headers: {
         "Content-Type": "application/json",
         "Authorization": `Bearer ${apiKey}`,

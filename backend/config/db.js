@@ -144,6 +144,21 @@ export const connectDB = async () => {
         created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
       );
 
+      CREATE TABLE IF NOT EXISTS enrollment_pins (
+        student_id VARCHAR(50) PRIMARY KEY REFERENCES students(id) ON DELETE CASCADE,
+        pin_hash VARCHAR(64) NOT NULL,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+      );
+
+      CREATE TABLE IF NOT EXISTS announcements (
+        id VARCHAR(50) PRIMARY KEY,
+        title VARCHAR(255) NOT NULL,
+        message TEXT NOT NULL,
+        sender VARCHAR(150) NOT NULL,
+        campus VARCHAR(100) NOT NULL DEFAULT 'All',
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+      );
+
       CREATE TABLE IF NOT EXISTS parents (
         id VARCHAR(60) PRIMARY KEY,
         name VARCHAR(150) NOT NULL,

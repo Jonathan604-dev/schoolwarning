@@ -129,3 +129,12 @@ Distributed under the MIT License. See `LICENSE` for more information.
 ---
 
 *Engineered with precision for the G.S NYAGATARE Early Warning System.*
+
+
+## Parent portal, enrollment PINs and SMS
+
+* **Enrollment PINs:** Admin > Students > *Enrollment PINs* downloads a CSV with a 6-digit PIN per student. PINs are stored hashed and shown only once. Changing `JWT_SECRET` invalidates all PINs.
+* **Parent portal:** Admin > Parents > *Login* creates (or resets) a parent's account. Parents sign in with their phone number. Children whose parent records share that number appear in the same account.
+* **SMS:** set `AT_USERNAME` and `AT_API_KEY` (Africa's Talking) in `backend/.env`; use `AT_USERNAME=sandbox` for testing. Without them, alerts are logged as "not configured" and nothing is sent. SMS waits during the quiet hours set in Settings.
+* **Tests:** `cd backend && npm test` runs against temporary data and a fake SMS provider.
+* **PostgreSQL mode** (`DATABASE_URL` set) does not yet support the parent portal, assessments or the SMS queue.

@@ -371,7 +371,7 @@ export const createModule = async (req, res, next) => {
 export const updateModule = async (req, res, next) => {
   try {
     const { id } = req.params;
-    const { code, name, department, enrolled, semester, maxCat, maxExam } = req.body;
+    const { code, name, department, enrolled, semester, maxCat, maxExam, level } = req.body;
 
     // Check if module exists
     const checkExists = await query("SELECT id, created_by, department FROM modules WHERE id = $1", [id]);

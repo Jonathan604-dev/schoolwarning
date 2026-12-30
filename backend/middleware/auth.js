@@ -1,17 +1,23 @@
 import jwt from "jsonwebtoken";
+import { getSecret } from "../utils/secret.js";
+
+let findUserById = null;
+
+/** Register how to load the current account ({ role, status, ... }) for a token. */
+export const setUserLookup = (lookup) => {
+  findUserById = lookup;
+};
+
+// Parents may only use their own portal and basic session endpoints.
+const PARENT_ALLOWED = /^\/api\/(parent-portal(\/|$)|auth\/(me|logout|change-password)$)/;
 
 /**
- * Protect routes - Verifies JWT in Authorization Header
+ * Protect routes - verifies the JWT, then re-checks the live account so that
+ * deactivated, deleted or re-assigned users lose access immediately.
  */
-export const protect = (req, res, next) => {
-  let token;
-
-  if (
-    req.headers.authorization &&
-    req.headers.authorization.startsWith("Bearer")
-  ) {
-    token = req.headers.authorization.split(" ")[1];
-  }
+export const protect = async (req, res, next) => {
+  const header = req.headers.authorization || "";
+  const token = header.startsWith("Bearer ") ? header.slice(7) : null;
 
   if (!token) {
     return res.status(401).json({
@@ -20,16 +26,35 @@ export const protect = (req, res, next) => {
     });
   }
 
+  let decoded;
   try {
-    const decoded = jwt.verify(token, process.env.JWT_SECRET || "uk_retention_intelligence_secret_key_2026");
-    req.user = decoded;
-    next();
-  } catch (error) {
+    decoded = jwt.verify(token, getSecret());
+  } catch {
     return res.status(401).json({
       success: false,
       message: "Not authorized. Token verification failed or expired.",
     });
   }
+
+  try {
+    const account = findUserById ? await findUserById(decoded.id) : null;
+    if (findUserById && (!account || String(account.status || "active").toLowerCase() !== "active")) {
+      return res.status(401).json({
+        success: false,
+        message: "This account is no longer active. Please contact the System Administrator.",
+      });
+    }
+    req.user = account
+      ? { ...decoded, name: account.name, role: account.role, campus: account.campus, department: account.department }
+      : decoded;
+  } catch (error) {
+    return next(error);
+  }
+
+  if (req.user.role === "PARENT" && !PARENT_ALLOWED.test(req.originalUrl.split("?")[0])) {
+    return res.status(403).json({ success: false, message: "Parents can only access the parent portal." });
+  }
+  next();
 };
 
 /**

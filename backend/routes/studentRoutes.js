@@ -11,6 +11,7 @@ import {
   getRecentInterventions,
   rerunStudentAnalyzer,
   reanalyzeAllStudents,
+  generateEnrollmentPins,
 } from "../controllers/studentController.js";
 import { protect, authorize } from "../middleware/auth.js";
 import { enrollmentLimiter } from "../middleware/rateLimit.js";
@@ -30,6 +31,7 @@ router.route("/")
 
 // Register recent interventions and batch actions before :id to prevent conflict
 router.get("/interventions/recent", authorize("CAMPUS_ADMIN", "SUPER_ADMIN", "TEACHER"), getRecentInterventions);
+router.post("/enrollment-pins", authorize("CAMPUS_ADMIN", "SUPER_ADMIN"), generateEnrollmentPins);
 router.post("/re-analyze-all", authorize("CAMPUS_ADMIN", "SUPER_ADMIN"), reanalyzeAllStudents);
 
 router.route("/:id")

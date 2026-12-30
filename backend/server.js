@@ -5,9 +5,11 @@ import http from "http";
 import { Server } from "socket.io";
 
 // Config & Middleware
-import { connectDB, isDbReady } from "./config/db.js";
+import { connectDB, isDbReady, query } from "./config/db.js";
 import errorHandler from "./middleware/errorHandler.js";
-import { createLocalFallbackRouter } from "./routes/localFallbackRouter.js";
+import { createLocalFallbackRouter, findLocalUser } from "./routes/localFallbackRouter.js";
+import { setUserLookup } from "./middleware/auth.js";
+import { DEV_JWT_SECRET, getSecret } from "./utils/secret.js";
 
 // Routes
 import authRoutes from "./routes/authRoutes.js";
@@ -29,7 +31,7 @@ import contactRoutes from "./routes/contactRoutes.js";
 dotenv.config();
 
 // The code contains a public development secret; never sign production tokens with it.
-if (process.env.NODE_ENV === "production" && (!process.env.JWT_SECRET || process.env.JWT_SECRET === "uk_retention_intelligence_secret_key_2026")) {
+if (process.env.NODE_ENV === "production" && getSecret() === DEV_JWT_SECRET) {
   console.error("[SECURITY] JWT_SECRET must be set to a private value in production. Refusing to start.");
   process.exit(1);
 }
@@ -103,8 +105,14 @@ io.on("connection", (socket) => {
 });
 
 // Mount Routes (use PostgreSQL routes when DB connected, otherwise local persistent fallback)
+setUserLookup(
+  isDbReady
+    ? async (id) =>
+        (await query("SELECT name, role, campus, department, status FROM users WHERE id = $1", [id])).rows[0]
+    : findLocalUser
+);
 if (!isDbReady) {
-  app.use("/api", createLocalFallbackRouter());
+  app.use("/api", createLocalFallbackRouter({ io }));
 }
 app.use("/api/auth", authRoutes);
 app.use("/api/students", studentRoutes);

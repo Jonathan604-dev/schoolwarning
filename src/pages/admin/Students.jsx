@@ -1,5 +1,5 @@
 import { useState, useEffect } from "react";
-import { Plus, Search, Filter, ShieldAlert, GraduationCap, X, AlertTriangle, Eye, Loader2, TrendingUp, BookOpen, Clock, Trash2, Link } from "lucide-react";
+import { Plus, Search, Filter, ShieldAlert, GraduationCap, X, AlertTriangle, Eye, Loader2, TrendingUp, BookOpen, Clock, Trash2, Link, KeyRound } from "lucide-react";
 import { toast } from "sonner";
 import { useNavigate } from "react-router-dom";
 import { studentAPI, departmentAPI, parentAPI } from "@/lib/api";
@@ -31,6 +31,41 @@ export default function Students() {
   const copyEnrollmentLink = () => {
     navigator.clipboard.writeText(ENROLLMENT_LINK);
     toast.success("Enrollment link copied to clipboard! Share it with your students.");
+  };
+
+  const [isGeneratingPins, setIsGeneratingPins] = useState(false);
+
+  // PINs are only shown once by the server, so they are downloaded straight away.
+  const downloadPins = async () => {
+    setIsGeneratingPins(true);
+    try {
+      let res = await studentAPI.generateEnrollmentPins();
+      if (res.count === 0) {
+        if (!window.confirm("Every student already has a PIN. Create new PINs for all students? The old PINs will stop working.")) return;
+        res = await studentAPI.generateEnrollmentPins({ resetAll: true });
+      }
+      if (res.count === 0) {
+        toast.info("There are no students to create PINs for.");
+        return;
+      }
+      const cell = (value) => {
+        const text = String(value ?? "");
+        return `"${(/^[=+\-@]/.test(text) ? `'${text}` : text).replace(/"/g, '""')}"`;
+      };
+      const rows = [["Name", "Reg No", "Class", "PIN"], ...res.pins.map((p) => [p.name, p.regNo, p.level, p.pin])];
+      const csv = rows.map((row) => row.map(cell).join(",")).join("\r\n");
+      const url = URL.createObjectURL(new Blob(["\uFEFF" + csv], { type: "text/csv" }));
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = "enrollment-pins.csv";
+      link.click();
+      URL.revokeObjectURL(url);
+      toast.success(`Created ${res.count} PIN(s). Keep the file private: PINs cannot be shown again.`);
+    } catch (err) {
+      toast.error("Could not create PINs: " + err.message);
+    } finally {
+      setIsGeneratingPins(false);
+    }
   };
 
   const fetchStudents = async () => {
@@ -196,6 +231,14 @@ export default function Students() {
             title={ENROLLMENT_LINK}
           >
             <Link className="h-4 w-4" /> Share Enrollment Link
+          </button>
+          <button
+            onClick={downloadPins}
+            disabled={isGeneratingPins}
+            className="inline-flex h-9 items-center justify-center gap-2 rounded-md border border-primary/40 bg-primary/5 px-4 text-xs font-semibold text-primary hover:bg-primary/10 transition-colors cursor-pointer disabled:opacity-50"
+            title="Create enrollment PINs for students who do not have one"
+          >
+            <KeyRound className="h-4 w-4" /> {isGeneratingPins ? "Creating..." : "Enrollment PINs"}
           </button>
           <button
             onClick={() => {

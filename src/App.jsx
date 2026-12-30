@@ -54,6 +54,9 @@ import TeacherParents from "@/pages/teacher/Parents";
 import TeacherReports from "@/pages/teacher/Reports";
 import TeacherAnnouncements from "@/pages/teacher/Announcements";
 
+// Parent Pages
+import ParentPortal from "@/pages/parent/ParentPortal";
+
 // Shared Pages
 import Profile from "@/pages/shared/Profile";
 import SuperCampusDetail from "@/pages/superadmin/CampusDetail";
@@ -192,6 +195,16 @@ export default function App() {
           <Route path="analysis" element={<LegacyTeacherRedirect to="/teacher/early-warnings" />} />
           <Route path="parents" element={<LegacyTeacherRedirect to="/teacher/parent-communication" />} />
         </Route>
+
+        {/* PARENT SECTION */}
+        <Route
+          path="/parent"
+          element={
+            <ProtectedRoute roles={[ROLES.PARENT]}>
+              <ParentPortal />
+            </ProtectedRoute>
+          }
+        />
 
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>

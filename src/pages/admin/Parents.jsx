@@ -12,6 +12,7 @@ import {
   CheckCircle2,
   Loader2,
   MessageCircle,
+  KeyRound,
 } from "lucide-react";
 import { toast } from "sonner";
 import { parentAPI, studentAPI } from "@/lib/api";
@@ -26,6 +27,7 @@ export default function Parents() {
   const [editingParent, setEditingParent] = useState(null);
   const [feedbackModalParent, setFeedbackModalParent] = useState(null);
   const [feedbackText, setFeedbackText] = useState("");
+  const [newLogin, setNewLogin] = useState(null);
 
   const [formData, setFormData] = useState({
     name: "",
@@ -35,6 +37,7 @@ export default function Parents() {
     residence: "Nyagatare Sector",
     preferredLanguage: "RW",
     studentId: "",
+    smsConsent: true,
   });
 
   const loadData = async () => {
@@ -70,6 +73,7 @@ export default function Parents() {
       residence: "Nyagatare Sector",
       preferredLanguage: "RW",
       studentId: students[0]?.id || "",
+      smsConsent: true,
     });
     setIsModalOpen(true);
   };
@@ -84,6 +88,7 @@ export default function Parents() {
       residence: p.residence || "Nyagatare Sector",
       preferredLanguage: p.preferredLanguage || "RW",
       studentId: p.studentId || "",
+      smsConsent: p.smsConsent !== false,
     });
     setIsModalOpen(true);
   };
@@ -128,6 +133,16 @@ export default function Parents() {
       }
     } catch (err) {
       toast.error("Delete failed: " + err.message);
+    }
+  };
+
+  const handleCreateLogin = async (p) => {
+    if (!window.confirm(`Create a portal login for ${p.name}? If they already have one, their password will be reset.`)) return;
+    try {
+      const res = await parentAPI.createAccount(p.id);
+      setNewLogin({ name: p.name, login: res.login, password: res.temporaryPassword });
+    } catch (err) {
+      toast.error("Could not create login: " + err.message);
     }
   };
 
@@ -301,6 +316,13 @@ export default function Parents() {
                           <Send className="h-3 w-3" /> SMS
                         </button>
                         <button
+                          onClick={() => handleCreateLogin(p)}
+                          className="inline-flex h-8 items-center gap-1 rounded-md border border-border bg-background px-2.5 text-[11px] font-semibold text-foreground hover:bg-accent cursor-pointer"
+                          title="Create or reset parent portal login"
+                        >
+                          <KeyRound className="h-3 w-3" /> Login
+                        </button>
+                        <button
                           onClick={() => {
                             setFeedbackModalParent(p);
                             setFeedbackText("");
@@ -419,6 +441,14 @@ export default function Parents() {
                   ))}
                 </select>
               </div>
+              <label className="flex items-center gap-2 text-xs text-foreground">
+                <input
+                  type="checkbox"
+                  checked={formData.smsConsent}
+                  onChange={(e) => setFormData({ ...formData, smsConsent: e.target.checked })}
+                />
+                This parent agrees to receive SMS from the school
+              </label>
               <div className="flex justify-end gap-2 pt-2">
                 <button
                   type="button"
@@ -436,6 +466,26 @@ export default function Parents() {
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {newLogin && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+          <div className="w-full max-w-sm rounded-xl border border-border bg-card p-6 shadow-xl space-y-3 text-sm">
+            <h2 className="text-base font-bold text-foreground">Portal login for {newLogin.name}</h2>
+            <p className="text-xs text-muted-foreground">
+              Give these to the parent now. The password cannot be shown again, and they must change it at first sign-in.
+            </p>
+            <div className="rounded-md border border-border bg-background p-3 space-y-1">
+              <div>Phone: <strong className="select-all">{newLogin.login}</strong></div>
+              <div>Password: <strong className="select-all font-mono">{newLogin.password}</strong></div>
+            </div>
+            <div className="flex justify-end">
+              <button onClick={() => setNewLogin(null)} className="rounded-md bg-primary px-4 py-2 text-xs font-semibold text-primary-foreground cursor-pointer">
+                Done
+              </button>
+            </div>
           </div>
         </div>
       )}

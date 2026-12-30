@@ -4,13 +4,16 @@ import jwt from "jsonwebtoken";
 import fs from "fs";
 import path from "path";
 import { protect, authorize } from "../middleware/auth.js";
-import { enrollmentLimiter } from "../middleware/rateLimit.js";
+import { enrollmentLimiter, loginLimiter } from "../middleware/rateLimit.js";
 import { calculateStudentRisk } from "../services/riskAnalysisService.js";
-import { sendParentIssueEmail } from "../services/emailService.js";
+import { isEmailConfigured, sendParentIssueEmail } from "../services/emailService.js";
+import { isSmsConfigured, normalizePhone, sendSms } from "../services/smsService.js";
+import { createNotificationWorker, trimNotificationLogs } from "../services/notificationQueue.js";
+import { generatePin, getSecret, hashPin, pinMatches } from "../utils/secret.js";
+import { registerParentPortal } from "./localParentPortal.js";
 import { DEFAULT_SYSTEM_SETTINGS, DEFAULT_ROLES_MATRIX } from "./settingsRoutes.js";
 
 const DB_FILE = path.join(process.cwd(), ".local-db.json");
-const JWT_SECRET = process.env.JWT_SECRET || "uk_retention_intelligence_secret_key_2026";
 const SERVER_BOOT_TIME = Date.now();
 const DEFAULT_CONTACT_INFO = {
   address: "G.S NYAGATARE, Nyagatare II Village, Nyagatare Cell, Nyagatare Sector, Nyagatare District, Eastern Province, Rwanda",
@@ -114,91 +117,183 @@ function collectParentContacts(student = {}, parentRecord = null) {
   return { phones, emails };
 }
 
+// Kinyarwanda SMS texts. Keep them short: long messages are billed as several SMS.
+const RW_SMS = {
+  absence: (name, date) =>
+    `G.S NYAGATARE: Turabamenyesha ko umwana wanyu ${name} atageze ku ishuri ku wa ${date}. Mwatumenyesha impamvu.`,
+  summons: (name, days) =>
+    `G.S NYAGATARE: Umwana wanyu ${name} amaze gusiba iminsi ${days} muri iki cyumweru. Turabasaba kuza ku ishuri tukabiganiraho.`,
+  attendance: (name, rate) =>
+    `G.S NYAGATARE: Ubwitabire bw'umwana wanyu ${name} buri kuri ${rate}%. Turabasaba kumukurikirana no kuvugana n'ishuri.`,
+  marks: (name, rate) =>
+    `G.S NYAGATARE: Amanota y'umwana wanyu ${name} ari kuri ${rate}%. Turabasaba kumukurikirana no kuvugana n'umwarimu.`,
+};
+
+let notificationWorker = null;
+
+/**
+ * Queue SMS/email to a student's parents. Nothing is sent here: the background
+ * worker delivers after the request has saved, and holds SMS during quiet hours.
+ * Pass alertKey + repeatAfterDays to avoid repeating the same alert on every save.
+ */
 async function dispatchParentIssueAlerts(
   db,
-  { student, parentRecord = null, subject, message, actorName = "School Staff", actorRole = "TEACHER", ipAddress = "127.0.0.1" }
+  {
+    student,
+    parentRecord = null,
+    subject,
+    message,
+    messageRw = null,
+    alertKey = null,
+    repeatAfterDays = 7,
+    actorName = "School Staff",
+    actorRole = "TEACHER",
+    ipAddress = "127.0.0.1",
+  }
 ) {
+  const nothing = { phones: [], emails: [], smsDispatched: false, emailDispatched: false };
   const cfg = { ...DEFAULT_SYSTEM_SETTINGS, ...(db.systemSettings || {}) };
   const linkedParent =
     parentRecord ||
     (db.parents || []).find((p) => p.id === student?.parentId || (student?.id && p.studentId === student.id)) ||
     null;
-
-  const { phones, emails } = collectParentContacts(student, linkedParent);
   if (!Array.isArray(db.notificationLogs)) db.notificationLogs = [];
 
-  const today = new Date().toISOString().slice(0, 10);
-  const recipientNames = linkedParent?.name || student?.parentName || "Father / Mother";
-  let smsDispatched = false;
-  let emailDispatched = false;
+  if (alertKey) {
+    const since = Date.now() - repeatAfterDays * 24 * 60 * 60 * 1000;
+    const repeated = db.notificationLogs.some(
+      (l) => l.alertKey === alertKey && l.studentId === student?.id && l.status !== "failed" && Date.parse(l.createdAt) > since
+    );
+    if (repeated) return nothing;
+  }
 
-  if (cfg.smsEnabled !== false && phones.length > 0) {
-    smsDispatched = true;
-    if (linkedParent) {
-      linkedParent.smsSentCount = Number(linkedParent.smsSentCount || 0) + phones.length;
-      linkedParent.lastContacted = today;
-      if (linkedParent.engagementStatus === "Pending Reply") linkedParent.engagementStatus = "Contacted";
-    }
+  const contacts = collectParentContacts(student, linkedParent);
+  const phones = Array.from(new Set(contacts.phones.map(normalizePhone).filter(Boolean)));
+  const { emails } = contacts;
+  const studentName = student?.name || linkedParent?.studentName || "Learner";
+  const language = linkedParent?.preferredLanguage || "RW";
+  let smsText = message;
+  if (messageRw && language === "RW") smsText = messageRw;
+  else if (messageRw && language === "EN_RW") smsText = `${messageRw}\n${message}`;
+
+  const enqueue = (channel, recipients, configured, text) => {
     db.notificationLogs.unshift({
-      id: `notif-sms-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
-      channel: "SMS",
+      id: `notif-${channel.toLowerCase()}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+      channel,
+      status: configured ? "queued" : "not_configured",
       studentId: student?.id || linkedParent?.studentId || null,
-      studentName: student?.name || linkedParent?.studentName || "Learner",
-      recipients: phones,
+      studentName,
+      parentId: linkedParent?.id || null,
+      parentName: linkedParent?.name || student?.parentName || "Parent / Guardian",
+      recipients,
       subject,
-      message,
+      message: text,
+      alertKey: configured ? alertKey : null,
       createdAt: new Date().toISOString(),
     });
     appendAuditLog(db, {
       user: actorName,
       role: actorRole,
-      action: `Sent SMS alert to parent(s) [${phones.join(", ")}] for ${student?.name || linkedParent?.studentName}: ${subject}`,
+      action: configured
+        ? `Queued ${channel} to parent(s) of ${studentName}: ${subject}`
+        : `${channel} to parent(s) of ${studentName} was NOT sent (no ${channel} provider configured): ${subject}`,
       category: "NOTIFICATIONS",
-      severity: "info",
+      severity: configured ? "info" : "warning",
       ipAddress,
     });
-  }
+    return configured;
+  };
 
-  if (cfg.emailEnabled !== false && emails.length > 0) {
-    const emailResult = await sendParentIssueEmail({
-      toEmails: emails,
-      parentName: recipientNames,
-      studentName: student?.name || linkedParent?.studentName || "Learner",
-      issueTitle: subject,
-      issueDetails: message,
-      attendance: student?.attendance !== undefined ? Number(student.attendance) : undefined,
-      avgGrade: student?.avgGrade !== undefined ? Number(student.avgGrade) : undefined,
-    });
-    emailDispatched = Array.isArray(emailResult?.sent) ? emailResult.sent.length > 0 : true;
-    db.notificationLogs.unshift({
-      id: `notif-mail-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
-      channel: "EMAIL",
-      studentId: student?.id || linkedParent?.studentId || null,
-      studentName: student?.name || linkedParent?.studentName || "Learner",
-      recipients: emails,
-      subject,
-      message,
-      createdAt: new Date().toISOString(),
-    });
-    appendAuditLog(db, {
-      user: actorName,
-      role: actorRole,
-      action: `Sent Email notice to parent(s) [${emails.join(", ")}] for ${student?.name || linkedParent?.studentName}: ${subject}`,
-      category: "NOTIFICATIONS",
-      severity: "info",
-      ipAddress,
+  const smsAllowed = cfg.smsEnabled !== false && linkedParent?.smsConsent !== false && phones.length > 0;
+  const smsDispatched = smsAllowed && enqueue("SMS", phones, isSmsConfigured(), smsText);
+  const emailDispatched =
+    cfg.emailEnabled !== false && emails.length > 0 && enqueue("EMAIL", emails, isEmailConfigured(), message);
+
+  db.notificationLogs = trimNotificationLogs(db.notificationLogs);
+  if (smsDispatched || emailDispatched) notificationWorker?.kick();
+  return {
+    phones: smsDispatched ? phones : [],
+    emails: emailDispatched ? emails : [],
+    smsDispatched,
+    emailDispatched,
+  };
+}
+
+// ---- Results per subject -------------------------------------------------
+
+const isEnrolledIn = (db, stu, moduleId) =>
+  stu.moduleId === moduleId || (db.enrollments || []).some((e) => e.studentId === stu.id && e.moduleId === moduleId);
+
+/** Attendance for one student from saved registers; pass moduleId for one subject, or null for all. */
+function computeAttendance(db, studentId, moduleId = null) {
+  const sessionIds = new Set((db.sessions || []).map((s) => s.id));
+  let weighted = 0;
+  let count = 0;
+  let absent = 0;
+  for (const rec of db.attendanceRecords || []) {
+    if ((moduleId && rec.moduleId !== moduleId) || !sessionIds.has(rec.sessionId)) continue;
+    const st = rec.attendanceMap?.[studentId];
+    if (!st) continue;
+    count += 1;
+    if (st === "present" || st === "excused") weighted += 1;
+    else if (st === "late") weighted += 0.75;
+    else if (st === "absent") absent += 1;
+  }
+  return count ? { attendance: Math.round((weighted / count) * 100), missedDays: absent } : null;
+}
+
+/** CAT/exam/total for one student in one subject, or null when nothing is recorded. */
+function computeMarks(db, studentId, mod) {
+  const maxCat = Number(mod.maxCat || 40);
+  const maxExam = Number(mod.maxExam || 60);
+  const form = { earned: 0, max: 0 };
+  const exam = { earned: 0, max: 0 };
+  const summary = [];
+  for (const a of db.assessments || []) {
+    if (a.moduleId !== mod.id) continue;
+    const raw = a.scores?.[studentId];
+    if (raw === undefined || raw === null || raw === "") continue;
+    const score = Number(raw);
+    const max = Number(a.maxMarks || 0);
+    if (!Number.isFinite(score) || !Number.isFinite(max) || max <= 0) continue;
+    const bucket = a.type === "final_exam" ? exam : form;
+    bucket.earned += score;
+    bucket.max += max;
+    summary.push({
+      id: a.id, moduleId: mod.id, type: a.type, title: a.title, date: a.date,
+      score, maxMarks: max, percentage: Math.round((score / max) * 100),
     });
   }
+  if (!form.max && !exam.max) return null;
+  const cat = form.max ? Number(((form.earned / form.max) * maxCat).toFixed(1)) : 0;
+  const examMark = exam.max ? Number(((exam.earned / exam.max) * maxExam).toFixed(1)) : 0;
+  let avgGrade;
+  if (form.max && exam.max) avgGrade = Math.round(((cat + examMark) / (maxCat + maxExam)) * 100);
+  else if (form.max) avgGrade = Math.round((form.earned / form.max) * 100);
+  else avgGrade = Math.round((exam.earned / exam.max) * 100);
+  return { cat, exam: examMark, avgGrade, summary };
+}
 
-  if (db.notificationLogs.length > 300) {
-    db.notificationLogs = db.notificationLogs.slice(0, 300);
-  }
-
-  return { phones, emails, smsDispatched, emailDispatched };
+/** View of a student with one subject's results. Students in a single subject are unchanged. */
+function studentInModule(db, stu, mod) {
+  const others = (db.modules || []).some((m) => m.id !== mod.id && isEnrolledIn(db, stu, m.id));
+  if (!others) return stu;
+  const att = computeAttendance(db, stu.id, mod.id);
+  const marks = computeMarks(db, stu.id, mod);
+  return {
+    ...stu,
+    attendance: att?.attendance ?? 0,
+    missedDays: att?.missedDays ?? 0,
+    attendanceRecorded: Boolean(att),
+    cat: marks?.cat ?? 0,
+    exam: marks?.exam ?? 0,
+    avgGrade: marks?.avgGrade ?? 0,
+    marksRecorded: Boolean(marks),
+  };
 }
 
 function signToken(payload) {
-  return jwt.sign(payload, JWT_SECRET, { expiresIn: "30d" });
+  return jwt.sign(payload, getSecret(), { expiresIn: "30d" });
 }
 
 function createInitialDb() {
@@ -578,14 +673,17 @@ function enrichStudentDetail(db, student) {
 
   const enrolledModules = enrichedModules
     .filter((m) => enrolledModuleIds.includes(m.id))
-    .map((m) => ({
-      ...m,
-      attendance: Number(student.attendance || 0),
-      attendanceRecorded: student.attendanceRecorded !== false,
-      avgGrade: Number(student.avgGrade || 0),
-      marksRecorded: student.marksRecorded !== false,
-      riskLevel: student.riskLevel || "Low",
-    }));
+    .map((m) => {
+      const own = studentInModule(db, student, m);
+      return {
+        ...m,
+        attendance: Number(own.attendance || 0),
+        attendanceRecorded: own.attendanceRecorded !== false,
+        avgGrade: Number(own.avgGrade || 0),
+        marksRecorded: own.marksRecorded !== false,
+        riskLevel: student.riskLevel || "Low",
+      };
+    });
 
   const primaryMod =
     enrichedModules.find((m) => m.id === student.moduleId) || enrolledModules[0] || null;
@@ -833,17 +931,65 @@ function emitChange(req, type, payload = {}) {
   if (io) io.emit("db_change", { type, ...payload });
 }
 
-export function createLocalFallbackRouter() {
+/** Current account for a token, used by the auth middleware in JSON mode. */
+export const findLocalUser = (id) => readDb().users.find((u) => u.id === id) || null;
+
+// Handlers read the whole file, may await, then write it back. Running writers one
+// at a time stops two simultaneous saves from silently discarding each other.
+let writeChain = Promise.resolve();
+const acquireWriteLock = () => {
+  let release;
+  const previous = writeChain;
+  writeChain = new Promise((resolve) => { release = resolve; });
+  return previous.then(() => release);
+};
+
+const updateDb = async (fn) => {
+  const release = await acquireWriteLock();
+  try {
+    const db = readDb();
+    const result = fn(db);
+    const changed = Array.isArray(result) ? result.length > 0 : Boolean(result);
+    if (changed) writeDb(db);
+    return result;
+  } finally {
+    release();
+  }
+};
+
+export function createLocalFallbackRouter({ io = null } = {}) {
   const router = express.Router();
 
+  router.use((req, res, next) => {
+    if (["GET", "HEAD", "OPTIONS"].includes(req.method)) return next();
+    acquireWriteLock().then((release) => {
+      res.once("finish", release);
+      res.once("close", release);
+      next();
+    });
+  });
+
+  notificationWorker = createNotificationWorker({
+    update: updateDb,
+    getConfig: (db) => ({ ...DEFAULT_SYSTEM_SETTINGS, ...(db.systemSettings || {}) }),
+    onChange: () => io?.emit("db_change", { type: "parent_change" }),
+  });
+  notificationWorker.start();
+
+  registerParentPortal(router, { readDb, writeDb, emitChange, appendAuditLog, enrichStudentDetail });
+
   // AUTH
-  router.post("/auth/login", async (req, res) => {
+  router.post("/auth/login", loginLimiter, async (req, res) => {
     const { email, password } = req.body || {};
     if (!email || !password) {
       return res.status(400).json({ success: false, message: "Please provide both email and password." });
     }
     const db = readDb();
-    const user = db.users.find((u) => u.email.toLowerCase() === String(email).trim().toLowerCase());
+    const login = String(email).trim().toLowerCase();
+    const loginPhone = normalizePhone(login);
+    const user = db.users.find(
+      (u) => (u.email && u.email.toLowerCase() === login) || (loginPhone && u.role === "PARENT" && u.phone === loginPhone)
+    );
     if (!user || !(await bcrypt.compare(password, user.password_hash))) {
       appendAuditLog(db, {
         user: email,
@@ -1256,8 +1402,8 @@ export function createLocalFallbackRouter() {
         securityWarnings: (db.auditLogs || []).filter((l) => l.severity === "warning").length,
         systemUptimeSeconds: Math.floor((Date.now() - SERVER_BOOT_TIME) / 1000),
         databaseMode: "Local Persistent Store",
-        smsGatewayStatus: cfg.smsEnabled ? "Connected" : "Disabled",
-        emailGatewayStatus: cfg.emailEnabled ? "Connected" : "Disabled",
+        smsGatewayStatus: !isSmsConfigured() ? "Not configured" : cfg.smsEnabled ? "Connected" : "Disabled",
+        emailGatewayStatus: !isEmailConfigured() ? "Not configured" : cfg.emailEnabled ? "Connected" : "Disabled",
         securityStatus: cfg.maintenanceMode ? "Maintenance" : "Protected",
       },
       riskByCampus: (db.campuses || []).map((c) => ({
@@ -1924,39 +2070,20 @@ export function createLocalFallbackRouter() {
       rolesMatrix: db.rolesMatrix,
     });
   });
-  router.post("/settings/test-sms", protect, authorize("SUPER_ADMIN"), (req, res) => {
-    const db = readDb();
-    const { phone = "+250 788 000 001", senderId = db.systemSettings?.smsSenderId || "GS-NYAGATARE" } = req.body || {};
-    appendAuditLog(db, {
-      user: req.user?.name || "Super Administrator",
-      role: req.user?.role || "SUPER_ADMIN",
-      action: `Tested SMS Gateway (${senderId}) -> ${phone}`,
-      category: "NOTIFICATIONS",
-      severity: "info",
-      ipAddress: req.ip || "127.0.0.1",
-    });
-    writeDb(db);
-    return res.status(200).json({
-      success: true,
-      message: `SMS Gateway check passed (${senderId} -> ${phone}).`,
-    });
+  router.post("/settings/test-sms", protect, authorize("SUPER_ADMIN"), async (req, res) => {
+    const phone = normalizePhone(req.body?.phone);
+    if (!phone) return res.status(400).json({ success: false, message: "Enter a valid Rwandan mobile number." });
+    const result = await sendSms([phone], "G.S NYAGATARE: test message from the Early Warning System.");
+    if (!result.ok) return res.status(422).json({ success: false, message: result.error });
+    return res.status(200).json({ success: true, message: `Test SMS accepted by the provider for ${phone}.` });
   });
-  router.post("/settings/test-email", protect, authorize("SUPER_ADMIN"), (req, res) => {
-    const db = readDb();
-    const { email = db.systemSettings?.emailFromAddress || "alerts@gsnyagatare.rw" } = req.body || {};
-    appendAuditLog(db, {
-      user: req.user?.name || "Super Administrator",
-      role: req.user?.role || "SUPER_ADMIN",
-      action: `Tested Email Relay configuration (${email})`,
-      category: "NOTIFICATIONS",
-      severity: "info",
-      ipAddress: req.ip || "127.0.0.1",
-    });
-    writeDb(db);
-    return res.status(200).json({
-      success: true,
-      message: `Email relay check passed for ${email}.`,
-    });
+  router.post("/settings/test-email", protect, authorize("SUPER_ADMIN"), async (req, res) => {
+    const email = String(req.body?.email || "").trim();
+    if (!email.includes("@")) return res.status(400).json({ success: false, message: "Enter a valid email address." });
+    if (!isEmailConfigured()) return res.status(422).json({ success: false, message: "Email provider is not configured." });
+    const result = await sendParentIssueEmail({ toEmails: [email], issueTitle: "Test message", issueDetails: "Test from the Early Warning System." });
+    if (!result.sent.length) return res.status(422).json({ success: false, message: "The email provider rejected the message." });
+    return res.status(200).json({ success: true, message: `Test email accepted for ${email}.` });
   });
   router.patch("/settings/thresholds", protect, authorize("CAMPUS_ADMIN", "SUPER_ADMIN"), (req, res) => {
     const db = readDb();
@@ -2034,6 +2161,7 @@ export function createLocalFallbackRouter() {
       relationship: relationship || "Parent",
       residence: residence || "Nyagatare Sector",
       preferredLanguage: preferredLanguage || "RW",
+      smsConsent: req.body.smsConsent !== false,
       studentId: student?.id || studentId || null,
       studentName: student?.name || req.body.studentName || "Unlinked",
       engagementStatus: "Contacted",
@@ -2064,10 +2192,26 @@ export function createLocalFallbackRouter() {
     const db = readDb();
     const parent = (db.parents || []).find((p) => p.id === req.params.id);
     if (!parent) return res.status(404).json({ success: false, message: "Parent/Guardian not found." });
+    const previousPhone = parent.phone;
     assignAllowed(parent, req.body, [
       "name", "phone", "email", "relationship", "residence", "preferredLanguage",
       "studentId", "studentName", "engagementStatus",
     ]);
+    if (typeof req.body?.smsConsent === "boolean") parent.smsConsent = req.body.smsConsent;
+    // Drop the old numbers, otherwise they would keep receiving alerts and portal access.
+    if (req.body?.phone !== undefined && parent.phone !== previousPhone) {
+      const current = String(parent.phone || "").split(/[/,;]/).map((p) => p.trim()).filter(Boolean);
+      const keep = new Set(current.map(normalizePhone));
+      parent.phones = current;
+      for (const record of [parent, ...db.students.filter((s) => s.parentId === parent.id || s.id === parent.studentId)]) {
+        if (record.fatherPhone && !keep.has(normalizePhone(record.fatherPhone))) record.fatherPhone = null;
+        if (record.motherPhone && !keep.has(normalizePhone(record.motherPhone))) record.motherPhone = null;
+        if (record !== parent) {
+          record.parentPhone = parent.phone;
+          record.parentPhones = current;
+        }
+      }
+    }
     if (req.body.studentId) {
       const st = db.students.find((s) => s.id === req.body.studentId);
       if (st) {
@@ -2084,6 +2228,7 @@ export function createLocalFallbackRouter() {
   router.delete("/parents/:id", protect, authorize("CAMPUS_ADMIN", "SUPER_ADMIN"), (req, res) => {
     const db = readDb();
     db.parents = (db.parents || []).filter((p) => p.id !== req.params.id);
+    db.users = db.users.filter((u) => !(u.role === "PARENT" && u.parentId === req.params.id));
     writeDb(db);
     emitChange(req, "parent_change");
     return res.status(200).json({ success: true, message: "Parent/Guardian deleted." });
@@ -2120,8 +2265,8 @@ export function createLocalFallbackRouter() {
     return res.status(200).json({
       success: true,
       message: channels.length
-        ? `Dispatched ${channels.join(" and ")} for ${parent.studentName}.`
-        : `Logged follow-up for ${parent.name} (no parent phone/email configured).`,
+        ? `Queued ${channels.join(" and ")} for ${parent.studentName}.`
+        : `No message sent to ${parent.name}: check their contacts, SMS consent, and that an SMS/email provider is configured.`,
       notifiedPhones: dispatched.phones,
       notifiedEmails: dispatched.emails,
       parent,
@@ -2131,6 +2276,9 @@ export function createLocalFallbackRouter() {
     const db = readDb();
     const parent = (db.parents || []).find((p) => p.id === req.params.id);
     if (!parent) return res.status(404).json({ success: false, message: "Parent/Guardian not found." });
+    if (req.user?.role === "TEACHER" && (!parent.studentId || !canTeacherAccessStudent(db, req.user, parent.studentId))) {
+      return res.status(403).json({ success: false, message: "Access denied: Student outside assigned classes." });
+    }
     if (!Array.isArray(parent.feedback)) parent.feedback = [];
     parent.feedback.unshift({
       id: `fb-${Date.now()}`,
@@ -2330,7 +2478,9 @@ export function createLocalFallbackRouter() {
     }
     const modules = list.map((m) => {
       const enrolledIds = db.enrollments.filter((e) => e.moduleId === m.id).map((e) => e.studentId);
-      const enrolledStudents = db.students.filter((s) => enrolledIds.includes(s.id) || s.moduleId === m.id);
+      const enrolledStudents = db.students
+        .filter((s) => enrolledIds.includes(s.id) || s.moduleId === m.id)
+        .map((s) => studentInModule(db, s, m));
       const assignedTeacher = db.users.find((u) => u.id === (m.teacherId || m.createdBy));
       return {
         ...m,
@@ -2363,6 +2513,7 @@ export function createLocalFallbackRouter() {
     const enrolledIds = (db.enrollments || []).filter((e) => e.moduleId === mod.id).map((e) => e.studentId);
     const enrolledStudents = [...db.students]
       .filter((s) => enrolledIds.includes(s.id) || s.moduleId === mod.id)
+      .map((s) => studentInModule(db, s, mod))
       .sort((a, b) => String(a.name || "").localeCompare(String(b.name || "")));
     const enrolledStudentIdSet = new Set(enrolledStudents.map((s) => s.id));
     const assignedTeacher = (db.users || []).find((u) => u.id === (mod.teacherId || mod.createdBy));
@@ -2541,8 +2692,34 @@ export function createLocalFallbackRouter() {
   });
 
   // STUDENTS & ENROLLMENT & INTERVENTIONS
+  const PIN_ERROR = "Registration number or PIN is incorrect. Ask your class teacher or the school office for your PIN.";
+
+  // Returns new PINs once; only their hashes are stored.
+  router.post("/students/enrollment-pins", protect, authorize("CAMPUS_ADMIN", "SUPER_ADMIN"), (req, res) => {
+    const db = readDb();
+    if (!db.enrollmentPins) db.enrollmentPins = {};
+    const resetAll = req.body?.resetAll === true;
+    const only = Array.isArray(req.body?.studentIds) ? new Set(req.body.studentIds) : null;
+    const targets = db.students.filter((s) => (only ? only.has(s.id) : resetAll || !db.enrollmentPins[s.id]));
+    const pins = targets.map((s) => {
+      const pin = generatePin();
+      db.enrollmentPins[s.id] = hashPin(s.id, pin);
+      return { studentId: s.id, name: s.name, regNo: s.regNo, level: s.level, pin };
+    });
+    if (pins.length) {
+      appendAuditLog(db, {
+        user: req.user.name,
+        role: req.user.role,
+        action: `Generated enrollment PINs for ${pins.length} student(s)`,
+        category: "SECURITY",
+        ipAddress: req.ip,
+      });
+      writeDb(db);
+    }
+    return res.status(200).json({ success: true, count: pins.length, pins });
+  });
   router.post("/students/verify-enrollment", enrollmentLimiter, (req, res) => {
-    const { regNo, studentId } = req.body || {};
+    const { regNo, studentId, pin } = req.body || {};
     const db = readDb();
     const clean = String(regNo || studentId || "").trim().toLowerCase();
     if (!clean) {
@@ -2553,17 +2730,14 @@ export function createLocalFallbackRouter() {
         String(s.regNo || "").trim().toLowerCase() === clean ||
         String(s.id || "").trim().toLowerCase() === clean,
     );
-    if (!student) {
-      return res.status(404).json({
-        success: false,
-        message: "No registered student matches that Registration Number or Student ID.",
-      });
+    if (!student || !pinMatches(student.id, pin, db.enrollmentPins?.[student.id])) {
+      return res.status(403).json({ success: false, message: PIN_ERROR });
     }
     const payload = buildStudentEnrollmentPayload(db, student);
     return res.status(200).json({ success: true, ...payload });
   });
   router.post("/students/enroll", enrollmentLimiter, (req, res) => {
-    const { studentId, moduleIds } = req.body || {};
+    const { studentId, moduleIds, pin } = req.body || {};
     if (!studentId || !Array.isArray(moduleIds)) {
       return res.status(400).json({ success: false, message: "Student ID and target modules array are required." });
     }
@@ -2572,8 +2746,8 @@ export function createLocalFallbackRouter() {
       return res.status(400).json({ success: false, message: "One or more selected subjects do not exist." });
     }
     const student = db.students.find((s) => s.id === studentId);
-    if (!student) {
-      return res.status(404).json({ success: false, message: "Student profile not found." });
+    if (!student || !pinMatches(student.id, pin, db.enrollmentPins?.[student.id])) {
+      return res.status(403).json({ success: false, message: PIN_ERROR });
     }
     db.enrollments = db.enrollments.filter((e) => e.studentId !== studentId);
     for (const mId of moduleIds) db.enrollments.push({ studentId, moduleId: mId });
@@ -2646,7 +2820,10 @@ export function createLocalFallbackRouter() {
         });
       }
       const enrolledIds = db.enrollments.filter((e) => e.moduleId === req.query.moduleId).map((e) => e.studentId);
-      list = list.filter((s) => s.moduleId === req.query.moduleId || enrolledIds.includes(s.id));
+      const selected = db.modules.find((m) => m.id === req.query.moduleId);
+      list = list
+        .filter((s) => s.moduleId === req.query.moduleId || enrolledIds.includes(s.id))
+        .map((s) => (selected ? studentInModule(db, s, selected) : s));
     }
     list = list.map((s) => {
       const mod = db.modules.find((m) => m.id === s.moduleId);
@@ -2951,6 +3128,8 @@ export function createLocalFallbackRouter() {
         await dispatchParentIssueAlerts(db, {
           student: s,
           subject: `Academic / Performance Alert (${s.riskLevel} Risk)`,
+          messageRw: RW_SMS.marks(s.name, s.avgGrade),
+          alertKey: "performance",
           message: `Academic assessment update for ${s.name}: Current Attendance ${s.attendance}%, Average Marks ${s.avgGrade}%. ${r.analysis.description}`,
           actorName: req.user?.name || "Class Teacher",
           actorRole: req.user?.role || "TEACHER",
@@ -3018,6 +3197,7 @@ export function createLocalFallbackRouter() {
       dispatched = await dispatchParentIssueAlerts(db, {
         student: s,
         subject: `Early Warning Alert (${s.riskLevel} Risk)`,
+        messageRw: note ? null : RW_SMS.attendance(s.name, s.attendance),
         message:
           note ||
           `G.S NYAGATARE notice for ${s.name}: Attendance is ${s.attendance}% and Average Marks are ${s.avgGrade}%. Please contact your child's teacher or school office for support.`,
@@ -3061,7 +3241,7 @@ export function createLocalFallbackRouter() {
     return res.status(200).json({
       success: true,
       message: channels.length
-        ? `Warning reviewed and sent ${channels.join(" and ")} for ${s.name}.`
+        ? `Warning reviewed and queued ${channels.join(" and ")} for ${s.name}.`
         : `Warning marked as reviewed by ${s.warningReviewedBy}.`,
       notifiedPhones: dispatched.phones,
       notifiedEmails: dispatched.emails,
@@ -3283,10 +3463,6 @@ export function createLocalFallbackRouter() {
       ipAddress = "127.0.0.1",
     } = {}
   ) => {
-    const modSessions = (db.sessions || []).filter((s) => s.moduleId === moduleId).map((s) => s.id);
-    const modRecords = (db.attendanceRecords || []).filter(
-      (r) => r.moduleId === moduleId && modSessions.includes(r.sessionId)
-    );
     const sessionById = new Map((db.sessions || []).map((s) => [s.id, s]));
     const cfg = { ...DEFAULT_SYSTEM_SETTINGS, ...(db.systemSettings || {}) };
     const modObj = (db.modules || []).find((m) => m.id === moduleId);
@@ -3304,18 +3480,8 @@ export function createLocalFallbackRouter() {
         continue;
       }
 
-      let weighted = 0;
-      let count = 0;
-      let absentCount = 0;
-
-      modRecords.forEach((r) => {
-        const st = r.attendanceMap?.[stu.id];
-        if (!st) return;
-        count++;
-        if (st === "present" || st === "excused") weighted += 1;
-        else if (st === "late") weighted += 0.75;
-        else if (st === "absent") absentCount++;
-      });
+      const own = computeAttendance(db, stu.id, moduleId);
+      const overall = computeAttendance(db, stu.id);
 
       // Collect all distinct absent dates per Mon-Sun week across the student's attendance records
       const absentDatesByWeek = new Map();
@@ -3329,10 +3495,10 @@ export function createLocalFallbackRouter() {
         absentDatesByWeek.get(wk).add(dateStr);
       });
 
-      if (count > 0) {
+      if (overall) {
         stu.attendanceRecorded = true;
-        stu.attendance = Math.round((weighted / count) * 100);
-        stu.missedDays = absentCount;
+        stu.attendance = overall.attendance;
+        stu.missedDays = overall.missedDays;
         const risk = await calculateStudentRisk(stu.attendance, stu.avgGrade, {
           disciplineScore: stu.disciplineScore,
           feesPaidPercent: stu.feesPaidPercent,
@@ -3341,6 +3507,7 @@ export function createLocalFallbackRouter() {
         stu.riskLevel = risk.riskLevel;
         stu.confidenceScore = risk.confidenceScore;
         stu.aiDescription = risk.analysis.description;
+        if (!own) continue;
 
         const newlyAbsentDates = newlyAbsentDatesByStudent.get(stu.id);
         const hasNewAbsence = Boolean(newlyAbsentDates && newlyAbsentDates.size > 0);
@@ -3362,6 +3529,7 @@ export function createLocalFallbackRouter() {
         if (summonedWeekKey) {
           const disp = await dispatchParentIssueAlerts(db, {
             student: stu,
+            messageRw: RW_SMS.summons(stu.name, summonedWeekDates.length),
             subject: `Urgent School Visit Request: ${stu.name} (${summonedWeekDates.length} Absences This Week)`,
             message: `G.S. NYAGATARE URGENT NOTICE: Your child ${stu.name} has been absent for ${summonedWeekDates.length} days this week (${summonedWeekDates.join(", ")}) in ${modObj?.name || moduleId}. You are kindly requested to come to the school as soon as possible to meet the class teacher / school administration regarding your child's attendance.`,
             actorName,
@@ -3393,22 +3561,26 @@ export function createLocalFallbackRouter() {
               teacherName: actorName,
               weekKey: summonedWeekKey,
               type: "School Visit Request (2+ Weekly Absences)",
-              note: `Automated SMS & Email sent asking parent/guardian to come to school after ${summonedWeekDates.length} absences in the week of ${summonedWeekKey} (${summonedWeekDates.join(", ")}).`,
+              note: `Automated SMS/email queued asking parent/guardian to come to school after ${summonedWeekDates.length} absences in the week of ${summonedWeekKey} (${summonedWeekDates.join(", ")}).`,
               status: disp.smsDispatched || disp.emailDispatched ? "Parent Notified" : "Pending Contact",
               date: new Date().toISOString().slice(0, 10),
               createdAt: new Date().toISOString(),
             });
           }
-        } else if (hasNewAbsence || (cfg.autoWarningSms !== false && stu.attendance < Number(cfg.attendanceLimit || 80))) {
+        } else if (hasNewAbsence || (cfg.autoWarningSms !== false && own.attendance < Number(cfg.attendanceLimit || 80))) {
           const latestAbsentDate = hasNewAbsence ? Array.from(newlyAbsentDates).sort().pop() : "";
           const disp = await dispatchParentIssueAlerts(db, {
             student: stu,
             subject: hasNewAbsence
               ? `Absence Notification (${modObj?.code || moduleId})`
-              : `Attendance Alert (${stu.attendance}%)`,
+              : `Attendance Alert (${own.attendance}%)`,
+            messageRw: hasNewAbsence
+              ? RW_SMS.absence(stu.name, latestAbsentDate)
+              : RW_SMS.attendance(stu.name, own.attendance),
+            alertKey: hasNewAbsence ? null : `attendance:${moduleId}`,
             message: hasNewAbsence
-              ? `G.S. NYAGATARE Attendance Notice: Your child ${stu.name} was marked ABSENT on ${latestAbsentDate} in ${modObj?.name || moduleId}. Current attendance rate is ${stu.attendance}% (${stu.missedDays} total absence(s)).`
-              : `G.S. NYAGATARE Attendance Alert: Your child ${stu.name} has ${stu.attendance}% attendance in ${modObj?.name || moduleId} (${stu.missedDays} total absence(s)), which is below the ${Number(cfg.attendanceLimit || 80)}% school threshold.`,
+              ? `G.S. NYAGATARE Attendance Notice: Your child ${stu.name} was marked ABSENT on ${latestAbsentDate} in ${modObj?.name || moduleId}. Current attendance rate is ${own.attendance}% (${own.missedDays} total absence(s)).`
+              : `G.S. NYAGATARE Attendance Alert: Your child ${stu.name} has ${own.attendance}% attendance in ${modObj?.name || moduleId} (${own.missedDays} total absence(s)), which is below the ${Number(cfg.attendanceLimit || 80)}% school threshold.`,
             actorName,
             actorRole,
             ipAddress,
@@ -3514,7 +3686,7 @@ export function createLocalFallbackRouter() {
       alertsTriggered,
       summonsTriggered,
       notifiedStudents,
-      message: `${isUpdate ? "Attendance record updated." : "Daily attendance register saved."}${alertsTriggered > 0 ? ` Sent SMS & Email alert(s) to ${alertsTriggered} parent(s).` : ""}${summonsTriggered > 0 ? ` Requested ${summonsTriggered} parent(s) to visit school (2+ absences this week).` : ""}`,
+      message: `${isUpdate ? "Attendance record updated." : "Daily attendance register saved."}${alertsTriggered > 0 ? ` Queued alert(s) to ${alertsTriggered} parent(s).` : ""}${summonsTriggered > 0 ? ` Requested ${summonsTriggered} parent(s) to visit school (2+ absences this week).` : ""}`,
       record: entry,
     });
   };
@@ -3655,7 +3827,7 @@ export function createLocalFallbackRouter() {
       summonsTriggered,
       notifiedStudents,
       savedSessionsCount,
-      message: `Saved attendance across ${savedSessionsCount} day(s).${alertsTriggered > 0 ? ` Sent SMS & Email alert(s) to ${alertsTriggered} parent(s).` : ""}${summonsTriggered > 0 ? ` Requested ${summonsTriggered} parent(s) to visit school (2+ absences this week).` : ""}`,
+      message: `Saved attendance across ${savedSessionsCount} day(s).${alertsTriggered > 0 ? ` Queued alert(s) to ${alertsTriggered} parent(s).` : ""}${summonsTriggered > 0 ? ` Requested ${summonsTriggered} parent(s) to visit school (2+ absences this week).` : ""}`,
       sessions: updatedSessions,
       register: registerMap,
       history: updatedRecords,
@@ -3676,10 +3848,7 @@ export function createLocalFallbackRouter() {
     { resetEmptyToUnrecorded = false, actorName = "Class Teacher", actorRole = "TEACHER", ipAddress = "127.0.0.1" } = {}
   ) => {
     const modObj = (db.modules || []).find((m) => m.id === moduleId);
-    const modMaxCat = Number(modObj?.maxCat || 40);
-    const modMaxExam = Number(modObj?.maxExam || 60);
-    const modTotalScale = modMaxCat + modMaxExam || 100;
-    const modAssessments = (db.assessments || []).filter((a) => a.moduleId === moduleId);
+    if (!modObj) return 0;
     const cfg = { ...DEFAULT_SYSTEM_SETTINGS, ...(db.systemSettings || {}) };
     let alertsTriggered = 0;
 
@@ -3691,38 +3860,13 @@ export function createLocalFallbackRouter() {
         continue;
       }
 
-      let formEarned = 0;
-      let formMax = 0;
-      let examEarned = 0;
-      let examMax = 0;
-      const summary = [];
+      const perModule = db.modules
+        .filter((m) => isEnrolledIn(db, stu, m.id))
+        .map((m) => ({ moduleId: m.id, marks: computeMarks(db, stu.id, m) }))
+        .filter((x) => x.marks);
+      const own = perModule.find((x) => x.moduleId === moduleId)?.marks || null;
 
-      modAssessments.forEach((a) => {
-        const rawScore = a.scores?.[stu.id];
-        if (rawScore === undefined || rawScore === null || rawScore === "") return;
-        const scoreNum = Number(rawScore);
-        const maxNum = Number(a.maxMarks || 0);
-        if (!Number.isFinite(scoreNum) || !Number.isFinite(maxNum) || maxNum <= 0) return;
-
-        if (a.type === "final_exam") {
-          examEarned += scoreNum;
-          examMax += maxNum;
-        } else {
-          formEarned += scoreNum;
-          formMax += maxNum;
-        }
-        summary.push({
-          id: a.id,
-          type: a.type,
-          title: a.title,
-          date: a.date,
-          score: scoreNum,
-          maxMarks: maxNum,
-          percentage: Math.round((scoreNum / maxNum) * 100),
-        });
-      });
-
-      if (formMax === 0 && examMax === 0) {
+      if (perModule.length === 0) {
         if (resetEmptyToUnrecorded) {
           stu.marksRecorded = false;
           stu.cat = 0;
@@ -3733,18 +3877,14 @@ export function createLocalFallbackRouter() {
         continue;
       }
 
+      // Overall mark is the mean of the student's subjects; CAT/exam show the main subject.
       const prevRisk = stu.riskLevel;
+      const main = (perModule.find((x) => x.moduleId === stu.moduleId) || perModule[0]).marks;
       stu.marksRecorded = true;
-      stu.cat = formMax > 0 ? Number(((formEarned / formMax) * modMaxCat).toFixed(1)) : 0;
-      stu.exam = examMax > 0 ? Number(((examEarned / examMax) * modMaxExam).toFixed(1)) : 0;
-      if (formMax > 0 && examMax > 0) {
-        stu.avgGrade = Math.round(((stu.cat + stu.exam) / modTotalScale) * 100);
-      } else if (formMax > 0) {
-        stu.avgGrade = Math.round((formEarned / formMax) * 100);
-      } else {
-        stu.avgGrade = Math.round((examEarned / examMax) * 100);
-      }
-      stu.assessmentsSummary = summary;
+      stu.cat = main.cat;
+      stu.exam = main.exam;
+      stu.avgGrade = Math.round(perModule.reduce((sum, x) => sum + x.marks.avgGrade, 0) / perModule.length);
+      stu.assessmentsSummary = perModule.flatMap((x) => x.marks.summary);
 
       const r = await calculateStudentRisk(stu.attendance, stu.avgGrade, {
         disciplineScore: stu.disciplineScore,
@@ -3757,15 +3897,18 @@ export function createLocalFallbackRouter() {
       stu.aiRecommendations = r.analysis.recommendations;
 
       if (
+        own &&
         cfg.autoWarningSms !== false &&
-        (stu.avgGrade < Number(cfg.gpaWarningLimit || 60) ||
+        (own.avgGrade < Number(cfg.gpaWarningLimit || 60) ||
           stu.riskLevel === "High" ||
           (stu.riskLevel === "Medium" && prevRisk === "Low"))
       ) {
         const disp = await dispatchParentIssueAlerts(db, {
           student: stu,
           subject: `Academic Marks Alert (${modObj?.code || moduleId})`,
-          message: `G.S NYAGATARE marks update for ${stu.name} in ${modObj?.name || moduleId}: Overall marks ${stu.avgGrade}% (${stu.riskLevel} Risk).`,
+          messageRw: RW_SMS.marks(stu.name, own.avgGrade),
+          alertKey: `marks:${moduleId}`,
+          message: `G.S NYAGATARE marks update for ${stu.name} in ${modObj?.name || moduleId}: Overall marks ${own.avgGrade}%.`,
           actorName,
           actorRole,
           ipAddress,
@@ -3882,7 +4025,7 @@ export function createLocalFallbackRouter() {
       assessment: entry,
       assessments,
       alertsTriggered,
-      message: `Saved ${entry.title} (max ${entry.maxMarks} marks) for ${Object.keys(mergedScores).length} learner(s).${alertsTriggered > 0 ? ` Sent ${alertsTriggered} parent alert(s).` : ""}`,
+      message: `Saved ${entry.title} (max ${entry.maxMarks} marks) for ${Object.keys(mergedScores).length} learner(s).${alertsTriggered > 0 ? ` Queued ${alertsTriggered} parent alert(s).` : ""}`,
     });
   };
   router.post("/marks/assessments", protect, saveAssessmentMarks);

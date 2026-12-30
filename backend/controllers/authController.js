@@ -3,6 +3,7 @@ import bcrypt from "bcryptjs";
 import fs from "fs";
 import path from "path";
 import { query } from "../config/db.js";
+import { getSecret } from "../utils/secret.js";
 
 /**
  * Sign JWT Token
@@ -10,7 +11,7 @@ import { query } from "../config/db.js";
 const generateToken = (payload) => {
   return jwt.sign(
     payload,
-    process.env.JWT_SECRET || "uk_retention_intelligence_secret_key_2026",
+    getSecret(),
     { expiresIn: "30d" }
   );
 };

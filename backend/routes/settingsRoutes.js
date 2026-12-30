@@ -1,6 +1,8 @@
 import express from "express";
 import { query } from "../config/db.js";
 import { protect, authorize } from "../middleware/auth.js";
+import { normalizePhone, sendSms } from "../services/smsService.js";
+import { sendParentIssueEmail } from "../services/emailService.js";
 
 const router = express.Router();
 
@@ -144,19 +146,17 @@ router.put("/", authorize("SUPER_ADMIN"), async (req, res, next) => {
 });
 
 router.post("/test-sms", authorize("SUPER_ADMIN"), async (req, res) => {
-  const { phone = "+250 788 000 001", senderId = "GS-NYAGATARE" } = req.body || {};
-  res.status(200).json({
-    success: true,
-    message: `SMS gateway diagnostic verified (${senderId} -> ${phone}). Ready for dispatch.`,
-  });
+  const phone = normalizePhone(req.body?.phone);
+  if (!phone) return res.status(400).json({ success: false, message: "Enter a valid Rwandan mobile number." });
+  const result = await sendSms([phone], "G.S NYAGATARE: test message from the Early Warning System.");
+  if (!result.ok) return res.status(422).json({ success: false, message: result.error });
+  res.status(200).json({ success: true, message: `Test SMS accepted by the provider for ${phone}.` });
 });
 
 router.post("/test-email", authorize("SUPER_ADMIN"), async (req, res) => {
-  const { email = "superadmin@gsnyagatare.rw" } = req.body || {};
-  res.status(200).json({
-    success: true,
-    message: `Email relay diagnostic verified for ${email}.`,
-  });
+  const result = await sendParentIssueEmail({ toEmails: [req.body?.email], issueTitle: "Test message", issueDetails: "Test from the Early Warning System." });
+  if (!result.sent.length) return res.status(422).json({ success: false, message: "Email was not sent. Check the email provider settings." });
+  res.status(200).json({ success: true, message: "Test email accepted." });
 });
 
 router.patch("/thresholds", authorize("CAMPUS_ADMIN", "SUPER_ADMIN"), async (req, res, next) => {

@@ -1,5 +1,6 @@
 import { calculateStudentRisk } from "../services/riskAnalysisService.js";
 import { query } from "../config/db.js";
+import { generatePin, hashPin, pinMatches } from "../utils/secret.js";
 import { getCache, setCache, invalidateCache } from "../utils/cache.js";
 
 /**
@@ -770,6 +771,45 @@ export const triggerIntervention = async (req, res, next) => {
   }
 };
 
+const PIN_ERROR = "Registration number or PIN is incorrect. Ask your class teacher or the school office for your PIN.";
+
+const hasValidPin = async (studentId, pin) => {
+  const result = await query("SELECT pin_hash FROM enrollment_pins WHERE student_id = $1", [studentId]);
+  return pinMatches(studentId, pin, result.rows[0]?.pin_hash);
+};
+
+/**
+ * @desc    Generate enrollment PINs (returned once, stored hashed)
+ * @route   POST /api/students/enrollment-pins
+ * @access  Private (Admins only)
+ */
+export const generateEnrollmentPins = async (req, res, next) => {
+  try {
+    const { resetAll, studentIds } = req.body || {};
+    const only = Array.isArray(studentIds) ? studentIds : null;
+    const result = await query(
+      `SELECT s.id, s.name, s.reg_no, s.level FROM students s
+       LEFT JOIN enrollment_pins p ON p.student_id = s.id
+       WHERE (CASE WHEN $1::text[] IS NOT NULL THEN s.id = ANY($1) ELSE $2 OR p.student_id IS NULL END)
+         AND ($3::text IS NULL OR s.department IN (SELECT name FROM departments WHERE campus = $3))
+       ORDER BY s.level, s.name`,
+      [only, resetAll === true, req.user.role === "CAMPUS_ADMIN" ? req.user.campus : null]
+    );
+    const pins = result.rows.map((s) => ({ studentId: s.id, name: s.name, regNo: s.reg_no, level: s.level, pin: generatePin() }));
+    if (pins.length) {
+      await query(
+        `INSERT INTO enrollment_pins (student_id, pin_hash)
+         SELECT * FROM UNNEST($1::text[], $2::text[])
+         ON CONFLICT (student_id) DO UPDATE SET pin_hash = EXCLUDED.pin_hash, created_at = CURRENT_TIMESTAMP`,
+        [pins.map((p) => p.studentId), pins.map((p) => hashPin(p.studentId, p.pin))]
+      );
+    }
+    res.status(200).json({ success: true, count: pins.length, pins });
+  } catch (error) {
+    next(error);
+  }
+};
+
 /**
  * @desc    Verify student ID/Reg No and return eligible modules of their Year/Level
  * @route   POST /api/students/verify-enrollment
@@ -777,7 +817,7 @@ export const triggerIntervention = async (req, res, next) => {
  */
 export const verifyEnrollment = async (req, res, next) => {
   try {
-    const { regNo, studentId } = req.body || {};
+    const { regNo, studentId, pin } = req.body || {};
     const lookup = String(regNo || studentId || "").trim();
     if (!lookup) {
       return res.status(400).json({
@@ -793,11 +833,8 @@ export const verifyEnrollment = async (req, res, next) => {
     );
     const s = studentResult.rows[0];
 
-    if (!s) {
-      return res.status(404).json({
-        success: false,
-        message: "No registered student profile matches this Registration Number or Student ID."
-      });
+    if (!s || !(await hasValidPin(s.id, pin))) {
+      return res.status(403).json({ success: false, message: PIN_ERROR });
     }
 
     // Backfill reg_no if missing so every student has a Registration Number
@@ -864,7 +901,7 @@ export const verifyEnrollment = async (req, res, next) => {
  */
 export const enrollStudent = async (req, res, next) => {
   try {
-    const { studentId, moduleIds } = req.body;
+    const { studentId, moduleIds, pin } = req.body;
     if (!studentId || !Array.isArray(moduleIds)) {
       return res.status(400).json({
         success: false,
@@ -875,11 +912,8 @@ export const enrollStudent = async (req, res, next) => {
     // Verify student exists
     const studentResult = await query("SELECT * FROM students WHERE id = $1", [studentId]);
     const s = studentResult.rows[0];
-    if (!s) {
-      return res.status(404).json({
-        success: false,
-        message: "Student profile not found."
-      });
+    if (!s || !(await hasValidPin(s.id, pin))) {
+      return res.status(403).json({ success: false, message: PIN_ERROR });
     }
 
     // Reject unknown modules before touching existing enrollments

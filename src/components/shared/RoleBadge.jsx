@@ -4,6 +4,7 @@ const styles = {
   [ROLES.SUPER_ADMIN]: "bg-[color:var(--role-super)] text-white",
   [ROLES.CAMPUS_ADMIN]: "bg-[color:var(--role-admin)] text-white",
   [ROLES.TEACHER]: "bg-[color:var(--role-teacher)] text-white",
+  [ROLES.PARENT]: "bg-primary text-primary-foreground",
 };
 
 export default function RoleBadge({ role }) {

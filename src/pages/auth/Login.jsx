@@ -35,7 +35,7 @@ export default function Login() {
     e.preventDefault();
     setErr("");
     if (!email || !password) {
-      setErr("Please enter both email and password.");
+      setErr("Please enter your email (or phone number) and password.");
       return;
     }
     setLoading(true);
@@ -98,15 +98,15 @@ export default function Login() {
         <form onSubmit={onSubmit} autoComplete="off" className="space-y-4">
           <div>
             <label className="mb-1 block text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-              Email address
+              Email or parent phone number
             </label>
             <input
-              type="email"
+              type="text"
               name="gsn-email"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               autoComplete="off"
-              placeholder="you@gsnyagatare.rw"
+              placeholder="you@gsnyagatare.rw or 078..."
               className="h-11 w-full rounded-md border border-border bg-background px-3 text-sm outline-none focus:border-primary focus:ring-2 focus:ring-primary/20"
             />
           </div>

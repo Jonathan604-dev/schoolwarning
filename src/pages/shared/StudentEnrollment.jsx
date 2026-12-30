@@ -24,6 +24,7 @@ export default function StudentEnrollment() {
   const toggleDarkMode = useAuthStore((s) => s.toggleDarkMode);
 
   const [regNo, setRegNo] = useState("");
+  const [pin, setPin] = useState("");
   const [loading, setLoading] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [student, setStudent] = useState(null);
@@ -44,7 +45,7 @@ export default function StudentEnrollment() {
       const response = await fetch(`${API_URL}/students/verify-enrollment`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ regNo: trimmed }),
+        body: JSON.stringify({ regNo: trimmed, pin }),
       });
 
       const data = await response.json();
@@ -91,6 +92,7 @@ export default function StudentEnrollment() {
         body: JSON.stringify({
           studentId: student.id,
           moduleIds: selectedModuleIds,
+          pin,
         }),
       });
 
@@ -116,6 +118,7 @@ export default function StudentEnrollment() {
 
   const handleReset = () => {
     setRegNo("");
+    setPin("");
     setStudent(null);
     setAvailableModules([]);
     setSelectedModuleIds([]);
@@ -233,7 +236,7 @@ export default function StudentEnrollment() {
                 </div>
                 <h1 className="text-xl sm:text-2xl font-extrabold">Check Student Profile &amp; Enroll</h1>
                 <p className="text-xs sm:text-sm opacity-90 mt-1">
-                  Enter your Registration Number or Student ID to view your class and choose your subjects.
+                  Enter your Registration Number and PIN to view your class and choose your subjects.
                 </p>
               </div>
 
@@ -254,6 +257,28 @@ export default function StudentEnrollment() {
                         className="w-full rounded-xl border border-border bg-background py-3 pl-10 pr-4 text-sm text-foreground placeholder:text-muted-foreground focus:border-primary focus:ring-1 focus:ring-primary focus:outline-none transition-colors"
                       />
                     </div>
+                  </div>
+
+                  <div>
+                    <label htmlFor="enrollment-pin" className="block text-xs font-bold uppercase tracking-wider text-muted-foreground mb-2">
+                      6-digit PIN
+                    </label>
+                    <input
+                      id="enrollment-pin"
+                      type="text"
+                      inputMode="numeric"
+                      autoComplete="off"
+                      required
+                      pattern="[0-9]{6}"
+                      maxLength={6}
+                      title="The 6-digit PIN given by your school"
+                      value={pin}
+                      onChange={(e) => setPin(e.target.value.replace(/\D/g, ""))}
+                      className="w-full rounded-xl border border-border bg-background py-3 px-4 text-sm tracking-widest text-foreground focus:border-primary focus:ring-1 focus:ring-primary focus:outline-none transition-colors"
+                    />
+                    <p className="mt-1.5 text-[11px] text-muted-foreground">
+                      Ask your class teacher or the school office if you do not have a PIN.
+                    </p>
                   </div>
 
                   <button
