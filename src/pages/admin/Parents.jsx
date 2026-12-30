@@ -35,7 +35,7 @@ export default function Parents() {
     phone: "",
     email: "",
     relationship: "Mother",
-    residence: "Nyagatare Sector",
+    residence: "",
     studentId: "",
     smsConsent: true,
   });
@@ -70,7 +70,7 @@ export default function Parents() {
       phone: "",
       email: "",
       relationship: "Mother",
-      residence: "Nyagatare Sector",
+      residence: "",
       studentId: "",
       smsConsent: true,
     });
@@ -84,7 +84,7 @@ export default function Parents() {
       phone: p.phone || "",
       email: p.email || "",
       relationship: p.relationship || "Parent",
-      residence: p.residence || "Nyagatare Sector",
+      residence: p.residence || "",
       studentId: p.studentId || "",
       smsConsent: p.smsConsent !== false,
     });
@@ -281,7 +281,7 @@ export default function Parents() {
                       <div className="flex items-center gap-1 font-medium text-foreground">
                         <Phone className="h-3 w-3 text-primary" /> {p.phone}
                       </div>
-                      <div className="text-[11px] text-muted-foreground">{p.residence || "Nyagatare District"}</div>
+                      <div className="text-[11px] text-muted-foreground">{p.residence || ""}</div>
                     </td>
                     <td className="px-4 py-3 text-xs font-semibold text-foreground">
                       {p.studentName || "Unlinked"}

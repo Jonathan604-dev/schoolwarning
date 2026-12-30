@@ -38,6 +38,7 @@ export const createNotificationWorker = ({ update, getConfig, onChange }) => {
       issueTitleRw: job.subjectRw,
       issueDetails: job.message,
       replyTo: cfg.emailReplyTo,
+      schoolPhone: cfg.schoolPhone,
     });
     return { ok: result.sent.length > 0, accepted: result.sent.length, error: result.error || (result.sent.length ? "" : "Email was not accepted.") };
   };

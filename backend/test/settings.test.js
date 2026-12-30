@@ -5,6 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import { seedExampleSchool } from "../test-support/exampleSchool.js";
 import { upgradeSavedData } from "../utils/permissions.js";
 
 // The real server on a fresh JSON store: settings and permissions must really do something.
@@ -30,6 +31,7 @@ const save = (body) => call("PUT", "/settings", { token: superAdmin, body });
 const payloadOf = (token) => JSON.parse(Buffer.from(token.split(".")[1], "base64url"));
 
 before(async () => {
+  seedExampleSchool(cwd);
   server = spawn(process.execPath, [SERVER], {
     cwd,
     stdio: ["ignore", "ignore", "inherit"],
@@ -193,4 +195,64 @@ test("old saved permissions are upgraded once and keep the extra class access", 
   assert.ok(db.users[0].permissions.includes("REGISTER_STUDENTS") && db.users[0].permissions.includes("ACCESS_ALL_CLASSES"));
   assert.deepEqual(db.users[1].permissions, ["VIEW_OWN_CHILDREN"]);
   assert.equal(upgradeSavedData(db), false);
+});
+
+test("example notices, logs and addresses are removed once; the school's own data stays", () => {
+  const db = {
+    permissionsVersion: 2,
+    users: [{ role: "TEACHER", permissions: ["REGISTER_STUDENTS"] }],
+    announcements: [
+      { id: "ann-1", title: "Term 2 Parent-Teacher Support Meetings" }, { id: "ann-2", title: "Our own title" }, { id: "ann-9", title: "Real" },
+    ],
+    auditLogs: [{ id: "log-init-1" }, { id: "log-5" }],
+    contactInfo: { email: "info@gsnyagatare.rw", website: "https://real.rw", phone: "+250788100100" },
+    campuses: [{ email: "nyagatare@gsnyagatare.rw", website: "https://gsnyagatare.rw" }],
+    students: [{ id: "stu-1" }],
+  };
+  assert.equal(upgradeSavedData(db), true);
+  assert.deepEqual(db.announcements.map((a) => a.title), ["Our own title", "Real"]);
+  assert.deepEqual(db.auditLogs.map((l) => l.id), ["log-5"]);
+  assert.deepEqual(db.contactInfo, { email: "", website: "https://real.rw", phone: "+250788100100" });
+  assert.deepEqual(db.campuses, [{ email: "", website: "" }]);
+  assert.equal(db.students.length, 1);
+  assert.deepEqual(db.users[0].permissions, ["REGISTER_STUDENTS"], "permissions chosen since the last version are kept");
+  assert.equal(upgradeSavedData(db), false);
+});
+
+test("a new school starts empty and its first password must be changed", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "gsn-new-"));
+  const port = 5078;
+  let output = "";
+  const fresh = spawn(process.execPath, [SERVER], {
+    cwd: dir, env: { ...process.env, PORT: port, NODE_ENV: "test", DATABASE_URL: "", STORAGE_MODE: "", JWT_SECRET: "test-secret" },
+  });
+  fresh.stdout.on("data", (d) => { output += d; });
+  const api = async (method, url, body, token) => {
+    const res = await fetch(`http://localhost:${port}/api${url}`, {
+      method, headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` }, body: body && JSON.stringify(body),
+    });
+    return { status: res.status, ...(await res.json()) };
+  };
+  try {
+    for (let i = 0; i < 80; i += 1) {
+      if (await fetch(`http://localhost:${port}/api/health`).then((r) => r.ok, () => false)) break;
+      await new Promise((r) => { setTimeout(r, 100); });
+    }
+    const email = "superadmin@gsnyagatare.rw";
+    assert.equal((await api("POST", "/auth/login", { email, password: "Admin@123" })).status, 401, "no public password");
+    const password = output.match(/password (Gsn-\S+)/)[1];
+    const session = await api("POST", "/auth/login", { email, password });
+    assert.equal(session.user.isFirstLogin, true);
+    const saved = JSON.parse(fs.readFileSync(path.join(dir, ".local-db.json"), "utf8"));
+    for (const list of ["students", "parents", "modules", "departments", "announcements", "interventions", "sessions", "assessments"]) {
+      assert.deepEqual(saved[list], [], list);
+    }
+    assert.equal(saved.users.length, 1);
+    assert.equal((await api("GET", "/analytics/superadmin-dashboard", null, session.token)).status, 200);
+    assert.equal((await api("GET", "/analytics/dashboard", null, session.token)).status, 200);
+  } finally {
+    fresh.kill();
+    await new Promise((r) => { setTimeout(r, 300); });
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });

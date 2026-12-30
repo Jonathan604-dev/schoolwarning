@@ -337,7 +337,7 @@ export default function LandingPage() {
       value:
         liveStats?.attendanceRate !== null && liveStats?.attendanceRate !== undefined
           ? `${liveStats.attendanceRate}%`
-          : "0%",
+          : "—",
       label: "Attendance Rate",
       sub:
         liveStats?.recordedSessionsCount > 0
@@ -615,9 +615,9 @@ export default function LandingPage() {
                     {[
                       { icon: MapPin, label: "Location & Status", value: `Public School • ${schoolContact.address}` },
                       { icon: BookOpen, label: "Education Levels", value: "Primary (1952) • O’Level (2009) • A’Level (2012)" },
-                      { icon: Phone, label: "School Office & SMS", value: `${schoolContact.phone} • Sender ID: GS-NYAGATARE` },
+                      { icon: Phone, label: "School Office", value: schoolContact.phone },
                       { icon: Mail, label: "Official Email", value: schoolContact.email },
-                    ].map((fact) => {
+                    ].filter((fact) => fact.value).map((fact) => {
                       const Icon = fact.icon;
                       return (
                         <div key={fact.label} className="flex items-start gap-3 rounded-xl border border-border bg-card p-3.5 shadow-xs">

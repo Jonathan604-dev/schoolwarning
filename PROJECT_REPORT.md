@@ -602,7 +602,7 @@ When a teacher saves attendance or marks, the system decides whether parents sho
 ---
 
 ## 2.8 Testing
-The backend has 31 automated tests, run with `npm test`. They use temporary data and a simulated SMS provider. All 31 pass with file storage and with PostgreSQL. They cover:
+The backend has 33 automated tests, run with `npm test`. They use temporary data and a simulated SMS provider. All 33 pass with file storage and with PostgreSQL. They cover:
 
 * access rules for teachers, administrators and parents, and deactivated accounts;
 * PIN enrollment and limits on attempts;

@@ -71,10 +71,10 @@ export default function Admins() {
   const [formData, setFormData] = useState({
     name: "",
     email: "",
-    phone: "+250 788 ",
+    phone: "",
     role: "CAMPUS_ADMIN",
     campus: "Nyagatare",
-    department: "Mathematics & Sciences",
+    department: "",
     status: "active",
     password: "",
     permissions: [],
@@ -145,10 +145,10 @@ export default function Admins() {
     setFormData({
       name: "",
       email: "",
-      phone: "+250 788 ",
+      phone: "",
       role: presetRole,
       campus: "Nyagatare",
-      department: departments[0]?.name || "Mathematics & Sciences",
+      department: departments[0]?.name || "",
       status: "active",
       password: "",
       permissions: defaultsFor(presetRole),
@@ -165,7 +165,7 @@ export default function Admins() {
       phone: u.phone || "",
       role: u.role || "CAMPUS_ADMIN",
       campus: u.campus || "Nyagatare",
-      department: u.department || "Mathematics & Sciences",
+      department: u.department || "",
       status: u.status || "active",
       password: "",
       permissions: u.permissions || [],
@@ -635,11 +635,7 @@ export default function Admins() {
                           <option key={d.id} value={d.name}>{d.name}</option>
                         ))
                       ) : (
-                        <>
-                          <option value="Mathematics & Sciences">Mathematics & Sciences</option>
-                          <option value="Languages & Humanities">Languages & Humanities</option>
-                          <option value="Primary Section">Primary Section</option>
-                        </>
+                        <option value="">No departments yet</option>
                       )}
                     </select>
                   </div>

@@ -24,7 +24,7 @@ export default function Modules() {
   const [formData, setFormData] = useState({
     code: "",
     name: "",
-    department: "Mathematics & Sciences",
+    department: "",
     level: "Senior 1",
     semester: "",
     teacherId: "",
@@ -60,7 +60,7 @@ export default function Modules() {
     setFormData({
       code: "",
       name: "",
-      department: departments[0]?.name || "Mathematics & Sciences",
+      department: departments[0]?.name || "",
       level: "Senior 1",
       semester: "",
       teacherId: teachers[0]?.id || "",
@@ -73,7 +73,7 @@ export default function Modules() {
     setFormData({
       code: m.code || "",
       name: m.name || "",
-      department: m.department || "Mathematics & Sciences",
+      department: m.department || "",
       level: m.level || "Senior 1",
       semester: m.semester || "",
       teacherId: m.teacherId || m.createdBy || "",
@@ -218,7 +218,7 @@ export default function Modules() {
                         </div>
                       </div>
                     </td>
-                    <td className="px-4 py-3 text-xs font-semibold text-foreground">{m.level || "Senior 1"}</td>
+                    <td className="px-4 py-3 text-xs font-semibold text-foreground">{m.level || "Not set"}</td>
                     <td className="px-4 py-3 text-xs">
                       <span className="inline-flex items-center gap-1 rounded-full bg-primary/10 px-2.5 py-0.5 font-semibold text-primary">
                         <UserCheck className="h-3 w-3" /> {m.teacherName || "Unassigned"}
@@ -316,7 +316,7 @@ export default function Modules() {
                   {departments.length > 0 ? (
                     departments.map((d) => <option key={d.id} value={d.name}>{d.name}</option>)
                   ) : (
-                    <option value="Mathematics & Sciences">Mathematics & Sciences</option>
+                    <option value="">No departments yet</option>
                   )}
                 </select>
               </div>

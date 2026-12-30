@@ -307,7 +307,7 @@ export default function ModuleDetail() {
           </div>
           <h1 className="text-2xl font-bold text-foreground">{moduleData.name}</h1>
           <p className="text-xs text-muted-foreground">
-            {moduleData.department || "General"}
+            {moduleData.department || "No department"}
             {moduleData.semester ? ` • ${moduleData.semester}` : ""}
             {moduleData.id ? ` • ID: ${moduleData.id}` : ""}
           </p>
@@ -416,7 +416,7 @@ export default function ModuleDetail() {
                   {moduleData.teacherName || "Unassigned"}
                 </h4>
                 <span className="text-[10px] text-muted-foreground block mt-0.5 truncate">
-                  G.S. Nyagatare &bull; {moduleData.department || "General"}
+                  G.S. Nyagatare &bull; {moduleData.department || "No department"}
                 </span>
               </div>
             </div>

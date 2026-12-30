@@ -42,10 +42,10 @@ export default function Attendance() {
     .map((s) => ({
         id: s.id,
         studentName: s.name,
-        level: s.level || "Senior 1",
+        level: s.level || "—",
         attendanceRate: attendanceOf(s),
         missedDays: Number(s.missedDays || 0),
-        course: s.course_name || s.department || "Core Classes",
+        course: s.course_name || s.department || "—",
         parentPhone: s.parentPhone || s.parentName || "No contact yet",
       }));
 

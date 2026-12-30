@@ -20,7 +20,7 @@ export default function Students() {
   const [formData, setFormData] = useState({
     name: "",
     email: "",
-    department: "Mathematics & Sciences",
+    department: "",
     moduleId: "",
     regNo: "",
     parentId: "",
@@ -164,7 +164,7 @@ export default function Students() {
         setFormData({
           name: "",
           email: "",
-          department: departments[0]?.name || "Mathematics & Sciences",
+          department: departments[0]?.name || "",
           moduleId: "",
           regNo: "",
           parentId: "",
@@ -229,7 +229,7 @@ export default function Students() {
           </button>
           <button
             onClick={() => {
-              setFormData({ name: "", email: "", department: departments[0]?.name || "Computer Science", attendance: 0, avgGrade: 0, level: "Year 1", regNo: "" });
+              setFormData({ name: "", email: "", department: departments[0]?.name || "", moduleId: "", regNo: "", parentId: "" });
               setIsModalOpen(true);
             }}
             className="inline-flex h-9 items-center justify-center gap-2 rounded-md bg-primary px-4 text-xs font-semibold text-primary-foreground hover:bg-primary/90 transition-transform active:scale-95 cursor-pointer shadow-sm"
@@ -480,7 +480,7 @@ export default function Students() {
                     className="w-full rounded-md border border-border bg-background px-3 py-2 text-xs text-foreground focus:border-primary focus:outline-none"
                   >
                     {departments.length === 0 ? (
-                      <option value="Computer Science">Computer Science</option>
+                      <option value="">No departments yet</option>
                     ) : (
                       departments.map((d) => (
                         <option key={d.id} value={d.name}>{d.name}</option>

@@ -6,6 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import { seedExampleSchool } from "../test-support/exampleSchool.js";
 
 // Runs the real server against a fresh JSON store in a temporary folder,
 // with a fake SMS provider, so school data and real phones are never touched.
@@ -71,6 +72,7 @@ before(async () => {
   });
   await new Promise((r) => { provider.listen(0, r); });
 
+  seedExampleSchool(cwd);
   server = spawn(process.execPath, [SERVER], {
     cwd,
     env: {

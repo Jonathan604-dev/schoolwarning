@@ -1,3 +1,5 @@
+import { randomBytes } from "node:crypto";
+import bcrypt from "bcryptjs";
 import pg from "pg";
 import dotenv from "dotenv";
 import path from "path";
@@ -184,48 +186,19 @@ const initializeDatabase = async () => {
     console.log("[DB INIT] Database tables created successfully!");
 
     // ==========================================================
-    // ⚙️ SEED DATA INSERTIONS
+    // ⚙️ FIRST ACCOUNT
     // ==========================================================
 
-    console.log("[DB SEED] Inserting users...");
-    // Passwords are set to match the frontend demo credentials
-    await client.query(`
-      INSERT INTO users (id, name, email, password_hash, role, campus, department, is_first_login) VALUES
-      ('user-super', 'Super Administrator', 'superadmin@gsnyagatare.rw', '$2a$10$yS56P/Oe383Hjozu3gKw.OimODnzYt5WYacBXOnE9HIuPYk1TGE22', 'SUPER_ADMIN', 'All Campuses', NULL, FALSE),
-      ('user-admin', 'G.S NYAGATARE Admin', 'admin.nyagatare@gsnyagatare.rw', '$2a$10$yS56P/Oe383Hjozu3gKw.OimODnzYt5WYacBXOnE9HIuPYk1TGE22', 'CAMPUS_ADMIN', 'Nyagatare', NULL, FALSE),
-      ('user-alice', 'Alice Uwase', 'alice.uwase@gsnyagatare.rw', '$2a$10$yS56P/Oe383Hjozu3gKw.OimODnzYt5WYacBXOnE9HIuPYk1TGE22', 'CAMPUS_ADMIN', 'Nyagatare', NULL, FALSE),
-      ('user-teacher', 'Dr. David Mugisha', 'teacher.mugisha@gsnyagatare.rw', '$2a$10$VWNMIIKtCILUdkNVUhd91uEmpFGX6Ks3wKlI6bjMF01AJdH02yPqy', 'TEACHER', 'Nyagatare', 'Computer Science', FALSE),
-      ('user-teacher-demo', 'Demo Teacher', 'teacher@gsnyagatare.rw', '$2a$10$VWNMIIKtCILUdkNVUhd91uEmpFGX6Ks3wKlI6bjMF01AJdH02yPqy', 'TEACHER', 'Nyagatare', 'Computer Science', FALSE);
-    `);
-
-    console.log("[DB SEED] Modules, students, student enrollments, and interventions tables will start fresh and clean.");
-
-    console.log("[DB SEED] Inserting historical monthly trends...");
-    await client.query(`
-      INSERT INTO retention_monthly_trends (month, retention_rate, high_risk_flags) VALUES
-      ('Jan', 98.20, 85),
-      ('Feb', 97.50, 90),
-      ('Mar', 96.10, 110),
-      ('Apr', 95.80, 125),
-      ('May', 94.90, 120);
-    `);
-
-    console.log("[DB SEED] Inserting departments...");
-    await client.query(`
-      INSERT INTO departments (id, name, code, head, campus) VALUES
-      ('dept-1', 'Computer Science', 'CS', 'Patrick Mugisha', 'Nyagatare'),
-      ('dept-2', 'Business Administration', 'BA', 'Dr. Diane Umuhoza', 'Nyagatare'),
-      ('dept-3', 'Information Technology', 'IT', 'Aimable Nshuti', 'Nyagatare');
-    `);
-
-    console.log("[DB SEED] Inserting campuses...");
-    await client.query(`
-      INSERT INTO campuses (id, name, code, location, phone, email, website, description, status, admin_id, established) VALUES
-      ('c1', 'G.S NYAGATARE Main School', 'GSN-NYA', 'Nyagatare District, Eastern Province, Rwanda', '+250 788 100 100', 'nyagatare@gsnyagatare.rw', 'https://gsnyagatare.rw', 'G.S NYAGATARE Secondary School — Early Warning System.', 'active', 'user-admin', '2013-01-15');
-    `);
+    const password = `Gsn-${randomBytes(9).toString("base64url")}`;
+    await client.query(
+      `INSERT INTO users (id, name, email, password_hash, role, campus, department, is_first_login)
+       VALUES ('user-super', 'System Administrator', 'superadmin@gsnyagatare.rw', $1, 'SUPER_ADMIN', 'All Campuses', NULL, TRUE)`,
+      [await bcrypt.hash(password, 10)]
+    );
+    console.log(`[DB SETUP] Sign in as superadmin@gsnyagatare.rw with the password ${password} and change it.`);
 
     console.log("------------------------------------------------------------------");
-    console.log("[DB SUCCESS] Database schema & seed data initialized successfully!");
+    console.log("[DB SUCCESS] Database schema initialized successfully!");
     console.log("------------------------------------------------------------------");
 
   } catch (error) {

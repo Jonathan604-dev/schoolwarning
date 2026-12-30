@@ -63,24 +63,41 @@ export const effectivePermissions = (db, user) => {
   return result;
 };
 
-const VERSION = 2;
+export const DATA_VERSION = 3;
+
+// Written by the first version as examples. Only exact copies are removed, never something the school wrote.
+const EXAMPLE_NOTICES = {
+  "ann-1": "Term 2 Parent-Teacher Support Meetings",
+  "ann-2": "Mathematics Remedial Clinic for Senior 1",
+};
+const EXAMPLE_LOGS = ["log-init-1", "log-init-2"];
+const EXAMPLE_CONTACTS = ["https://gsnyagatare.rw", "info@gsnyagatare.rw", "nyagatare@gsnyagatare.rw"];
+
+const removeExamples = (db) => {
+  if (db.announcements) db.announcements = db.announcements.filter((a) => EXAMPLE_NOTICES[a.id] !== a.title);
+  if (db.auditLogs) db.auditLogs = db.auditLogs.filter((l) => !EXAMPLE_LOGS.includes(l.id));
+  for (const place of [db.contactInfo, ...(db.campuses || [])]) {
+    for (const key of ["website", "email"]) if (EXAMPLE_CONTACTS.includes(place?.[key])) place[key] = "";
+  }
+};
+
 /**
- * One-time clean-up of data saved by older versions.
- * The first permission lists were only decoration and missed things every teacher does.
- * Start again from what each role could really do. Returns true when db was changed.
+ * One-time clean-up of data saved by older versions. Returns true when db was changed.
  */
 export const upgradeSavedData = (db) => {
-  if (db.permissionsVersion === VERSION) return false;
-  db.rolesMatrix = DEFAULT_ROLES_MATRIX;
-  for (const user of db.users || []) {
-    if (user.role === "PARENT") continue;
-    const allClasses = user.role === "TEACHER" && (user.permissions || []).includes(ACCESS_ALL_CLASSES);
-    user.permissions = [...permissionsForRole(user.role), ...(allClasses ? [ACCESS_ALL_CLASSES] : [])];
+  const from = Number(db.permissionsVersion) || 0;
+  if (from >= DATA_VERSION) return false;
+  if (from < 2) {
+    // The first permission lists were only decoration and missed things every teacher does.
+    // Start again from what each role could really do.
+    db.rolesMatrix = DEFAULT_ROLES_MATRIX;
+    for (const user of db.users || []) {
+      if (user.role === "PARENT") continue;
+      const allClasses = user.role === "TEACHER" && (user.permissions || []).includes(ACCESS_ALL_CLASSES);
+      user.permissions = [...permissionsForRole(user.role), ...(allClasses ? [ACCESS_ALL_CLASSES] : [])];
+    }
   }
-  // This address was only an example and does not exist.
-  if (db.contactInfo?.website === "https://gsnyagatare.rw") db.contactInfo.website = "";
-  if (db.contactInfo?.email === "info@gsnyagatare.rw") db.contactInfo.email = "";
-  for (const campus of db.campuses || []) if (campus.website === "https://gsnyagatare.rw") campus.website = "";
-  db.permissionsVersion = VERSION;
+  removeExamples(db);
+  db.permissionsVersion = DATA_VERSION;
   return true;
 };

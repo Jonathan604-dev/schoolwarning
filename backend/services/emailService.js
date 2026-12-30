@@ -141,7 +141,9 @@ export const sendParentIssueEmail = async ({
   attendance,
   avgGrade,
   replyTo = "",
+  schoolPhone = "",
 }) => {
+  const phoneNote = schoolPhone ? ` (${schoolPhone})` : "";
   const uniqueEmails = Array.from(
     new Set(
       (Array.isArray(toEmails) ? toEmails : [toEmails])
@@ -165,8 +167,8 @@ export const sendParentIssueEmail = async ({
       attendance !== undefined ? `Ubwitabire / Attendance: ${attendance}%` : "",
       avgGrade !== undefined ? `Amanota / Marks: ${avgGrade}%` : "",
       ``,
-      `Mwavugana n'umwarimu cyangwa umuyobozi w'ishuri (+250 788 100 100).`,
-      `Please contact the class teacher or the Head Teacher (+250 788 100 100).`,
+      `Mwavugana n'umwarimu cyangwa umuyobozi w'ishuri${phoneNote}.`,
+      `Please contact the class teacher or the Head Teacher${phoneNote}.`,
       `G.S NYAGATARE Administration`,
     ]
       .filter(Boolean)

@@ -19,7 +19,7 @@ export default function Teachers() {
     name: "",
     email: "",
     phone: "",
-    department: "Computer Science",
+    department: "",
     password: "",
   });
 
@@ -132,7 +132,7 @@ export default function Teachers() {
       name: teacher.name,
       email: teacher.email,
       phone: teacher.phone,
-      department: teacher.department || (departments.length > 0 ? departments[0].name : "Computer Science"),
+      department: teacher.department || (departments.length > 0 ? departments[0].name : ""),
     });
     setIsEditModalOpen(true);
   };
@@ -205,7 +205,7 @@ export default function Teachers() {
               name: "",
               email: "",
               phone: "",
-              department: departments.length > 0 ? departments[0].name : "Computer Science",
+              department: departments.length > 0 ? departments[0].name : "",
               password: "",
             });
             setIsModalOpen(true);
@@ -400,7 +400,7 @@ export default function Teachers() {
                   className="w-full rounded-md border border-border bg-background px-3 py-2 text-xs text-foreground focus:border-primary focus:outline-none disabled:opacity-5"
                 >
                   {departments.length === 0 ? (
-                    <option value="Computer Science">Computer Science</option>
+                    <option value="">No departments yet</option>
                   ) : (
                     departments.map((d) => (
                       <option key={d.id} value={d.name}>{d.name}</option>
@@ -528,7 +528,7 @@ export default function Teachers() {
                   className="w-full rounded-md border border-border bg-background px-3 py-2 text-xs text-foreground focus:border-primary focus:outline-none disabled:opacity-5"
                 >
                   {departments.length === 0 ? (
-                    <option value="Computer Science">Computer Science</option>
+                    <option value="">No departments yet</option>
                   ) : (
                     departments.map((d) => (
                       <option key={d.id} value={d.name}>{d.name}</option>

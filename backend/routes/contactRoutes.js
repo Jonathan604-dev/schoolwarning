@@ -6,9 +6,9 @@ const router = express.Router();
 
 const DEFAULT_CONTACT_INFO = {
   address: "G.S NYAGATARE, Nyagatare II Village, Nyagatare Cell, Nyagatare Sector, Nyagatare District, Eastern Province, Rwanda",
-  phone: "+250 788 100 100",
-  email: "info@gsnyagatare.rw",
-  website: "https://gsnyagatare.rw",
+  phone: "",
+  email: "",
+  website: "",
   officeHours: "School Office Hours: Mon – Fri • 07:30 – 17:00 CAT",
 };
 

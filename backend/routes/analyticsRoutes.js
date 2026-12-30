@@ -263,42 +263,6 @@ router.get("/superadmin-dashboard", protect, async (req, res, next) => {
 
     const campusAvgMarks = Object.values(avgMarksMap);
 
-    // 5. Generate recent activity list dynamically based on real database entries
-    const recentUsersRes = await query("SELECT name, role FROM users ORDER BY created_at DESC LIMIT 3");
-    const recentStudentsRes = await query("SELECT name FROM students ORDER BY created_at DESC LIMIT 3");
-
-    const sampleActions = [
-      { action: "Executed central Groq AI Dropout Heuristic scan on classroom", role: "CAMPUS_ADMIN" },
-      { action: "Updated grade records and course attendance log sheet", role: "TEACHER" },
-      { action: "Triggered counseling intervention sequence on student", role: "CAMPUS_ADMIN" },
-      { action: "Modified disciplinary index score profile criteria", role: "SUPER_ADMIN" }
-    ];
-
-    const recentActivity = [];
-    let actId = 1;
-
-    // Use db users
-    recentUsersRes.rows.forEach((u, index) => {
-      recentActivity.push({
-        id: actId++,
-        user: u.name,
-        role: u.role.replace("_", " "),
-        action: sampleActions[index % sampleActions.length].action + (recentStudentsRes.rows[index] ? `: ${recentStudentsRes.rows[index].name}` : ""),
-        time: `${index + 1}h ago`
-      });
-    });
-
-    // Fallback if db is small
-    if (recentActivity.length === 0) {
-      recentActivity.push({
-        id: 1,
-        user: "Super Administrator",
-        role: "SUPER ADMIN",
-        action: "Successfully initialized Neon Postgres production database clusters",
-        time: "Just now"
-      });
-    }
-
     res.status(200).json({
       success: true,
       stats: {
@@ -312,14 +276,8 @@ router.get("/superadmin-dashboard", protect, async (req, res, next) => {
       riskByCampus,
       riskDistribution,
       campusAvgMarks,
-      recentActivity,
-      enrollmentTrend: [
-        { month: "Jan", students: Math.max(100, studentCountRes.rows[0].count - 40) },
-        { month: "Feb", students: Math.max(120, studentCountRes.rows[0].count - 30) },
-        { month: "Mar", students: Math.max(140, studentCountRes.rows[0].count - 15) },
-        { month: "Apr", students: Math.max(150, studentCountRes.rows[0].count - 5) },
-        { month: "May", students: studentCountRes.rows[0].count }
-      ]
+      recentActivity: [],
+      enrollmentTrend: []
     });
   } catch (error) {
     next(error);

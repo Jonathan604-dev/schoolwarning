@@ -192,7 +192,7 @@ export default function StudentRegister() {
         years: form.years.trim(),
         academicYear: form.years.trim(),
         level: form.level,
-        department: selectedClass?.department || "Mathematics & Sciences",
+        department: selectedClass?.department || "",
         fatherName: form.fatherName.trim(),
         fatherPhone: form.fatherPhone.trim(),
         fatherEmail: form.fatherEmail.trim(),

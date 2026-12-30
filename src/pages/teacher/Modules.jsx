@@ -89,7 +89,7 @@ export default function Modules() {
   const [formData, setFormData] = useState({
     code: "",
     name: "",
-    department: user?.department || "Mathematics & Sciences",
+    department: user?.department || "",
     level: "Senior 1",
     semester: "Term 2 2026",
     maxCat: 40,
@@ -138,7 +138,7 @@ export default function Modules() {
     setFormData({
       code: "",
       name: "",
-      department: user?.department || departmentOptions[0] || "Mathematics & Sciences",
+      department: user?.department || departmentOptions[0] || "",
       level: "Senior 1",
       semester: "Term 2 2026",
       maxCat: 40,
@@ -173,7 +173,7 @@ export default function Modules() {
       const payload = {
         code: formData.code.trim().toUpperCase(),
         name: formData.name.trim(),
-        department: formData.department.trim() || "Mathematics & Sciences",
+        department: formData.department.trim() || "",
         level: formData.level,
         semester: formData.semester.trim() || "Term 2 2026",
         maxCat: Number(formData.maxCat) || 40,
@@ -386,7 +386,7 @@ export default function Modules() {
                       </span>
                       <div className="flex items-center gap-1.5">
                         <span className="rounded-full bg-secondary/10 px-2.5 py-0.5 text-[11px] font-bold text-secondary">
-                          {m.level || "Senior 1"}
+                          {m.level || "Not set"}
                         </span>
                         <button
                           type="button"

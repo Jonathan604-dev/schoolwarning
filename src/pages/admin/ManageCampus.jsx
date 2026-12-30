@@ -1,5 +1,6 @@
 import { useState, useEffect } from "react";
 import { Building2, Phone, MapPin, FolderOpen, User, PlusCircle, Edit2, Trash2, X, GraduationCap, Loader2, Sliders, Save } from "lucide-react";
+import { Link } from "react-router-dom";
 import { toast } from "sonner";
 import { departmentAPI, settingsAPI } from "@/lib/api";
 import { useAuthStore } from "@/stores/authStore";
@@ -7,13 +8,6 @@ import TermsCard from "@/components/shared/TermsCard";
 
 export default function ManageCampus() {
   const { user } = useAuthStore();
-
-  const [campusDetails, setCampusDetails] = useState({
-    name: "G.S NYAGATARE Main School",
-    code: "GSN-NYA",
-    phone: user?.phone || "+250 788 100 100",
-    address: localStorage.getItem(`GSN_campus_address_${user?.campus || "Nyagatare"}`) || "Nyagatare Sector, Nyagatare District",
-  });
 
   const [thresholds, setThresholds] = useState({
     attendanceLimit: 80,
@@ -92,17 +86,6 @@ export default function ManageCampus() {
     } finally {
       setSavingThresholds(false);
     }
-  };
-
-  const handleDetailsChange = (e) => {
-    const { name, value } = e.target;
-    setCampusDetails((prev) => ({ ...prev, [name]: value }));
-  };
-
-  const handleDetailsSubmit = (e) => {
-    e.preventDefault();
-    localStorage.setItem(`GSN_campus_address_${user?.campus || 'Nyagatare'}`, campusDetails.address);
-    toast.success("Campus settings updated successfully!");
   };
 
   // CRUD actions
@@ -271,71 +254,15 @@ export default function ManageCampus() {
       </div>
 
       <div className="grid gap-6 lg:grid-cols-3">
-        {/* Left Side: Physical Settings Editor */}
-        <div className="rounded-xl border border-border bg-card p-5 shadow-sm space-y-4">
+        <div className="rounded-xl border border-border bg-card p-5 shadow-sm space-y-3">
           <div className="flex items-center gap-2 border-b border-border pb-3">
             <Building2 className="h-5 w-5 text-primary" />
-            <h3 className="text-sm font-bold text-foreground font-sans">Campus Info Settings</h3>
+            <h3 className="text-sm font-bold text-foreground font-sans">School contact information</h3>
           </div>
-
-          <form onSubmit={handleDetailsSubmit} className="space-y-4">
-            <div>
-              <label className="block text-[10px] font-bold text-muted-foreground uppercase tracking-wider mb-1">Campus Title (Locked)</label>
-              <input
-                type="text"
-                disabled
-                value={campusDetails.name}
-                className="w-full rounded-md border border-border bg-muted px-3 py-2 text-xs text-muted-foreground cursor-not-allowed outline-none"
-              />
-            </div>
-
-            <div>
-              <label className="block text-[10px] font-bold text-muted-foreground uppercase tracking-wider mb-1">Campus Code (Locked)</label>
-              <input
-                type="text"
-                disabled
-                value={campusDetails.code}
-                className="w-full rounded-md border border-border bg-muted px-3 py-2 text-xs text-muted-foreground font-mono cursor-not-allowed outline-none"
-              />
-            </div>
-
-            <div>
-              <label className="block text-[10px] font-bold text-muted-foreground uppercase tracking-wider mb-1">Contact Phone Number</label>
-              <div className="relative">
-                <Phone className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
-                <input
-                  type="text"
-                  name="phone"
-                  required
-                  value={campusDetails.phone}
-                  onChange={handleDetailsChange}
-                  className="w-full rounded-md border border-border bg-background py-2 pl-9 pr-3 text-xs text-foreground focus:border-primary focus:outline-none"
-                />
-              </div>
-            </div>
-
-            <div>
-              <label className="block text-[10px] font-bold text-muted-foreground uppercase tracking-wider mb-1">Physical Site Address</label>
-              <div className="relative">
-                <MapPin className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
-                <input
-                  type="text"
-                  name="address"
-                  required
-                  value={campusDetails.address}
-                  onChange={handleDetailsChange}
-                  className="w-full rounded-md border border-border bg-background py-2 pl-9 pr-3 text-xs text-foreground focus:border-primary focus:outline-none"
-                />
-              </div>
-            </div>
-
-            <button
-              type="submit"
-              className="inline-flex w-full h-9 items-center justify-center gap-1.5 rounded-md bg-primary text-xs font-semibold text-primary-foreground hover:bg-primary/95 transition-transform active:scale-95 cursor-pointer shadow-sm"
-            >
-              Save Campus Settings
-            </button>
-          </form>
+          <p className="text-xs text-muted-foreground">The school phone, email and address shown to parents and visitors.</p>
+          <Link to="/admin/contact" className="text-xs font-semibold text-primary hover:underline">
+            Change contact information
+          </Link>
         </div>
 
         {/* Right Side: Campus Departments Deck */}

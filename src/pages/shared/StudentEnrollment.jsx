@@ -341,11 +341,11 @@ export default function StudentEnrollment() {
                 <div className="px-6 py-3.5 bg-muted/30 border-t border-border flex flex-wrap items-center gap-x-6 gap-y-2 text-xs">
                   <span>
                     <strong className="text-muted-foreground">Class Level:</strong>{" "}
-                    <span className="font-bold text-foreground">{student.level || "Senior 1"}</span>
+                    <span className="font-bold text-foreground">{student.level || "Not set"}</span>
                   </span>
                   <span>
                     <strong className="text-muted-foreground">Stream / Department:</strong>{" "}
-                    <span className="font-bold text-foreground">{student.department || "General"}</span>
+                    <span className="font-bold text-foreground">{student.department || "Not set"}</span>
                   </span>
                   <span>
                     <strong className="text-muted-foreground">School:</strong>{" "}

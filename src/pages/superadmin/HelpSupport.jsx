@@ -227,14 +227,14 @@ export default function HelpSupport() {
                   <MapPin className="h-4 w-4 text-primary shrink-0 mt-0.5" />
                   <div>
                     <div className="font-bold text-foreground">School Location</div>
-                    <div className="text-muted-foreground">{contactInfo.address || "Nyagatare District, Eastern Province"}</div>
+                    <div className="text-muted-foreground">{contactInfo.address || "Not entered yet"}</div>
                   </div>
                 </div>
                 <div className="flex items-start gap-2.5">
                   <Phone className="h-4 w-4 text-secondary shrink-0 mt-0.5" />
                   <div>
                     <div className="font-bold text-foreground">Official Helpdesk Line</div>
-                    <div className="text-muted-foreground">{contactInfo.phone || "+250 788 100 100"}</div>
+                    <div className="text-muted-foreground">{contactInfo.phone || "Not entered yet"}</div>
                   </div>
                 </div>
                 <div className="flex items-start gap-2.5">

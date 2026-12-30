@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import express from "express";
 import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
@@ -18,7 +19,7 @@ import { supportOutlook } from "../utils/support.js";
 import { registerParentPortal } from "./localParentPortal.js";
 import { cleanSettings, DEFAULT_SYSTEM_SETTINGS } from "./settingsRoutes.js";
 import {
-  ACCESS_ALL_CLASSES, cleanMatrix, cleanUserPermissions, DEFAULT_ROLES_MATRIX, effectivePermissions,
+  ACCESS_ALL_CLASSES, cleanMatrix, cleanUserPermissions, DATA_VERSION, DEFAULT_ROLES_MATRIX, effectivePermissions,
   PERMISSION_CATALOG, permissionsForRole, upgradeSavedData,
 } from "../utils/permissions.js";
 
@@ -27,10 +28,11 @@ let store = createFileStore(path.join(process.cwd(), ".local-db.json"));
 export const useStore = (nextStore) => {
   store = nextStore;
 };
+const FIRST_ADMIN_EMAIL = "superadmin@gsnyagatare.rw";
 const SERVER_BOOT_TIME = Date.now();
 const DEFAULT_CONTACT_INFO = {
   address: "G.S NYAGATARE, Nyagatare II Village, Nyagatare Cell, Nyagatare Sector, Nyagatare District, Eastern Province, Rwanda",
-  phone: "+250 788 100 100",
+  phone: "",
   email: "",
   website: "",
   officeHours: "School Office Hours: Mon – Fri • 07:30 – 17:00 CAT",
@@ -547,349 +549,58 @@ function signToken(db, user) {
   });
 }
 
+/** A new school starts empty, with one System Administrator whose password is shown once in the server window. */
 function createInitialDb() {
-  // Pre-hashed bcrypt strings matching initDb.js ("Admin@123" and "Teach@123")
-  const adminHash = "$2a$10$yS56P/Oe383Hjozu3gKw.OimODnzYt5WYacBXOnE9HIuPYk1TGE22";
-  const teacherHash = "$2a$10$VWNMIIKtCILUdkNVUhd91uEmpFGX6Ks3wKlI6bjMF01AJdH02yPqy";
-
+  const now = new Date().toISOString();
+  const password = `Gsn-${randomBytes(9).toString("base64url")}`;
+  console.log(`[SETUP] New school data created. Sign in as ${FIRST_ADMIN_EMAIL} with the password ${password} and change it.`);
   return {
     users: [
       {
         id: "user-super",
-        name: "Super Administrator",
-        email: "superadmin@gsnyagatare.rw",
-        password_hash: adminHash,
+        name: "System Administrator",
+        email: FIRST_ADMIN_EMAIL,
+        password_hash: bcrypt.hashSync(password, 10),
         role: "SUPER_ADMIN",
         campus: "Nyagatare",
         department: null,
-        phone: "+250 788 000 001",
+        phone: "",
         avatar_url: null,
         status: "active",
         permissions: permissionsForRole("SUPER_ADMIN"),
-        is_first_login: false,
-        created_at: new Date().toISOString(),
-      },
-      {
-        id: "user-admin",
-        name: "G.S NYAGATARE Admin",
-        email: "admin.nyagatare@gsnyagatare.rw",
-        password_hash: adminHash,
-        role: "CAMPUS_ADMIN",
-        campus: "Nyagatare",
-        department: null,
-        phone: "+250 788 111 111",
-        avatar_url: null,
-        status: "active",
-        permissions: permissionsForRole("CAMPUS_ADMIN"),
-        is_first_login: false,
-        created_at: new Date().toISOString(),
-      },
-      {
-        id: "user-alice",
-        name: "Alice Uwase",
-        email: "alice.uwase@gsnyagatare.rw",
-        password_hash: adminHash,
-        role: "CAMPUS_ADMIN",
-        campus: "Nyagatare",
-        department: null,
-        phone: "+250 788 111 112",
-        avatar_url: null,
-        status: "active",
-        permissions: permissionsForRole("CAMPUS_ADMIN"),
-        is_first_login: false,
-        created_at: new Date().toISOString(),
-      },
-      {
-        id: "user-teacher",
-        name: "Patrick Mugisha",
-        email: "teacher@gsnyagatare.rw",
-        password_hash: teacherHash,
-        role: "TEACHER",
-        campus: "Nyagatare",
-        department: "Mathematics & Sciences",
-        phone: "+250 788 444 444",
-        avatar_url: null,
-        status: "active",
-        permissions: permissionsForRole("TEACHER"),
-        is_first_login: false,
-        created_at: new Date().toISOString(),
-      },
-      {
-        id: "user-teacher-2",
-        name: "Sandrine Ingabire",
-        email: "sandrine.ingabire@gsnyagatare.rw",
-        password_hash: teacherHash,
-        role: "TEACHER",
-        campus: "Nyagatare",
-        department: "Languages & Humanities",
-        phone: "+250 788 444 555",
-        avatar_url: null,
-        status: "active",
-        permissions: permissionsForRole("TEACHER"),
-        is_first_login: false,
-        created_at: new Date().toISOString(),
+        is_first_login: true,
+        created_at: now,
       },
     ],
     campuses: [
       {
         id: "c1",
-        name: "G.S NYAGATARE Main School",
+        name: "G.S NYAGATARE",
         code: "GSN-NYA",
         location: "Nyagatare District, Eastern Province, Rwanda",
-        phone: "+250 788 100 100",
-        email: "nyagatare@gsnyagatare.rw",
-        website: "https://gsnyagatare.rw",
-        description: "Main school campus of G.S NYAGATARE in Nyagatare District.",
+        phone: "",
+        email: "",
+        website: "",
+        description: "",
         status: "active",
-        admin_id: "user-admin",
-        established: "2013-01-15",
+        admin_id: null,
       },
     ],
-    departments: [
-      { id: "dept-1", name: "Mathematics & Sciences", code: "SCI", head: "Patrick Mugisha", campus: "Nyagatare" },
-      { id: "dept-2", name: "Languages & Humanities", code: "HUM", head: "Sandrine Ingabire", campus: "Nyagatare" },
-      { id: "dept-3", name: "Primary Section", code: "PRI", head: "Alice Uwase", campus: "Nyagatare" },
-    ],
-    modules: [
-      {
-        id: "m1",
-        code: "MAT-101",
-        name: "Mathematics",
-        department: "Mathematics & Sciences",
-        semester: "Term 2 2026",
-        maxCat: 40,
-        maxExam: 60,
-        level: "Senior 1",
-        teacherId: "user-teacher",
-        teacherName: "Patrick Mugisha",
-        createdBy: "user-teacher",
-      },
-      {
-        id: "m2",
-        code: "ENG-101",
-        name: "English & Communication",
-        department: "Languages & Humanities",
-        semester: "Term 2 2026",
-        maxCat: 40,
-        maxExam: 60,
-        level: "Senior 1",
-        teacherId: "user-teacher-2",
-        teacherName: "Sandrine Ingabire",
-        createdBy: "user-teacher-2",
-      },
-    ],
-    students: [
-      {
-        id: "stu-1",
-        name: "David Mugisha",
-        email: "david.mugisha@student.gsnyagatare.rw",
-        department: "Mathematics & Sciences",
-        attendance: 72,
-        avgGrade: 52,
-        riskLevel: "High",
-        confidenceScore: 78,
-        moduleId: "m1",
-        cat: 18,
-        exam: 34,
-        discipline: "Fair",
-        level: "Senior 1",
-        regNo: "GSN-2026-001",
-        campus: "Nyagatare",
-        disciplineScore: 72,
-        feesPaidPercent: 60,
-        aiDescription: "Attendance (72%) and recent assessment marks (52%) indicate priority support review.",
-        aiRecommendations: ["Contact parent/guardian via SMS", "Schedule tutoring check-in"],
-        parentId: "par-1",
-        parentName: "Jeanne Mukamana",
-        parentPhone: "+250 788 550 101",
-        missedDays: 5,
-        createdAt: new Date().toISOString(),
-      },
-      {
-        id: "stu-2",
-        name: "Chantal Umutoni",
-        email: "chantal.umutoni@student.gsnyagatare.rw",
-        department: "Languages & Humanities",
-        attendance: 84,
-        avgGrade: 64,
-        riskLevel: "Medium",
-        confidenceScore: 48,
-        moduleId: "m2",
-        cat: 26,
-        exam: 38,
-        discipline: "Good",
-        level: "Senior 1",
-        regNo: "GSN-2026-002",
-        campus: "Nyagatare",
-        disciplineScore: 84,
-        feesPaidPercent: 80,
-        aiDescription: "Slight attendance dip (84%); proactive parent check-in advised.",
-        aiRecommendations: ["Monitor attendance over next 2 weeks", "Encourage classroom participation"],
-        parentId: "par-2",
-        parentName: "Jean Bosco Habimana",
-        parentPhone: "+250 788 550 202",
-        missedDays: 2,
-        createdAt: new Date().toISOString(),
-      },
-      {
-        id: "stu-3",
-        name: "Clarisse Umuhoza",
-        email: "clarisse@student.gsnyagatare.rw",
-        department: "Mathematics & Sciences",
-        attendance: 96,
-        avgGrade: 85,
-        riskLevel: "Low",
-        confidenceScore: 14,
-        moduleId: "m1",
-        cat: 35,
-        exam: 50,
-        discipline: "Excellent",
-        level: "Senior 1",
-        regNo: "GSN-2026-003",
-        campus: "Nyagatare",
-        disciplineScore: 95,
-        feesPaidPercent: 100,
-        aiDescription: "Consistent attendance and strong academic performance.",
-        aiRecommendations: ["Maintain study routine"],
-        parentId: "par-3",
-        parentName: "Esperance Nyirahabimana",
-        parentPhone: "+250 788 550 303",
-        missedDays: 0,
-        createdAt: new Date().toISOString(),
-      },
-    ],
-    parents: [
-      {
-        id: "par-1",
-        name: "Jeanne Mukamana",
-        phone: "+250 788 550 101",
-        email: "jeanne.mukamana@parent.gsnyagatare.rw",
-        relationship: "Mother",
-        residence: "Nyagatare Sector, Barija Cell",
-        preferredLanguage: "RW",
-        studentId: "stu-1",
-        studentName: "David Mugisha",
-        engagementStatus: "Responsive",
-        smsSentCount: 3,
-        lastContacted: new Date().toISOString().slice(0, 10),
-        feedback: [
-          {
-            id: "fb-1",
-            message: "Thank you teacher, David had malaria this week and is returning to class tomorrow.",
-            date: new Date().toISOString().slice(0, 10),
-          },
-        ],
-      },
-      {
-        id: "par-2",
-        name: "Jean Bosco Habimana",
-        phone: "+250 788 550 202",
-        email: "bosco.habimana@parent.gsnyagatare.rw",
-        relationship: "Father",
-        residence: "Nyagatare Sector, Rutaraka Cell",
-        preferredLanguage: "EN_RW",
-        studentId: "stu-2",
-        studentName: "Chantal Umutoni",
-        engagementStatus: "Contacted",
-        smsSentCount: 1,
-        lastContacted: new Date().toISOString().slice(0, 10),
-        feedback: [],
-      },
-      {
-        id: "par-3",
-        name: "Esperance Nyirahabimana",
-        phone: "+250 788 550 303",
-        email: "esperance@parent.gsnyagatare.rw",
-        relationship: "Guardian",
-        residence: "Karangazi Sector",
-        preferredLanguage: "RW",
-        studentId: "stu-3",
-        studentName: "Clarisse Umuhoza",
-        engagementStatus: "Responsive",
-        smsSentCount: 1,
-        lastContacted: new Date().toISOString().slice(0, 10),
-        feedback: [
-          {
-            id: "fb-2",
-            message: "We appreciate the regular SMS progress updates.",
-            date: new Date().toISOString().slice(0, 10),
-          },
-        ],
-      },
-    ],
-    enrollments: [
-      { studentId: "stu-1", moduleId: "m1" },
-      { studentId: "stu-2", moduleId: "m2" },
-      { studentId: "stu-3", moduleId: "m1" },
-    ],
-    interventions: [
-      {
-        id: "int-1",
-        studentId: "stu-1",
-        studentName: "David Mugisha",
-        type: "Parent SMS & Counseling Referral",
-        note: "Sent bilingual SMS follow-up to parent regarding recent absences.",
-        teacherName: "Patrick Mugisha",
-        status: "Scheduled",
-        date: new Date().toISOString().slice(0, 10),
-      },
-    ],
-    announcements: [
-      {
-        id: "ann-1",
-        title: "Term 2 Parent-Teacher Support Meetings",
-        message: "Parents and guardians in Nyagatare District are invited to review learner progress on Friday at 14:00.",
-        sender: "School Administrator (Head Teacher)",
-        campus: "All",
-        status: "approved",
-        date: new Date().toISOString().slice(0, 10),
-        createdAt: new Date().toISOString(),
-      },
-      {
-        id: "ann-2",
-        title: "Mathematics Remedial Clinic for Senior 1",
-        message: "Extra afternoon revision sessions for Senior 1 learners every Wednesday at 15:30 in Room 2.",
-        sender: "Patrick Mugisha",
-        campus: "Nyagatare",
-        status: "pending",
-        date: new Date().toISOString().slice(0, 10),
-        createdAt: new Date().toISOString(),
-      },
-    ],
-    sessions: [
-      { id: "sess-1", moduleId: "m1", name: "Week 1 Morning Roll Call", date: new Date().toISOString().slice(0, 10) },
-    ],
+    departments: [],
+    modules: [],
+    students: [],
+    parents: [],
+    enrollments: [],
+    interventions: [],
+    announcements: [],
+    sessions: [],
     attendanceRecords: [],
     assessments: [],
     retentionMonthlyTrend: [],
     systemSettings: { ...DEFAULT_SYSTEM_SETTINGS },
     rolesMatrix: DEFAULT_ROLES_MATRIX,
-    auditLogs: [
-      {
-        id: "log-init-1",
-        user: "Super Administrator",
-        role: "SUPER ADMIN",
-        rawRole: "SUPER_ADMIN",
-        action: "System initialized with G.S NYAGATARE governance & SMS gateway configuration",
-        category: "SYSTEM",
-        severity: "info",
-        ipAddress: "127.0.0.1",
-        time: new Date().toLocaleString(),
-        createdAt: new Date().toISOString(),
-      },
-      {
-        id: "log-init-2",
-        user: "Super Administrator",
-        role: "SUPER ADMIN",
-        rawRole: "SUPER_ADMIN",
-        action: "Verified RBAC policy matrix for System Admin, School Admin, and Teacher roles",
-        category: "SECURITY",
-        severity: "info",
-        ipAddress: "127.0.0.1",
-        time: new Date().toLocaleString(),
-        createdAt: new Date().toISOString(),
-      },
-    ],
+    permissionsVersion: DATA_VERSION,
+    auditLogs: [],
   };
 }
 
@@ -1062,11 +773,11 @@ function readDb() {
       changed = true;
     }
     if (!Array.isArray(parsed.auditLogs)) {
-      parsed.auditLogs = createInitialDb().auditLogs;
+      parsed.auditLogs = [];
       changed = true;
     }
     if (!Array.isArray(parsed.parents)) {
-      parsed.parents = createInitialDb().parents;
+      parsed.parents = [];
       changed = true;
     }
     if (!parsed.contactInfo || typeof parsed.contactInfo !== "object") {
@@ -1173,7 +884,7 @@ function emitChange(req, type, payload = {}) {
 /** An empty parent record for a student; the caller fills in the contacts. */
 const newParentRecord = (student, name) => ({
   id: `par-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-  name: name || "Parent / Guardian", phone: "", email: "", relationship: "Parent", residence: "Nyagatare Sector",
+  name: name || "Parent / Guardian", phone: "", email: "", relationship: "Parent", residence: "",
   smsConsent: true, studentId: student.id, studentName: student.name,
   engagementStatus: "Registered", smsSentCount: 0, lastContacted: null, feedback: [],
 });
@@ -1271,7 +982,7 @@ export function createLocalFallbackRouter({ io = null } = {}) {
 
   notificationWorker = createNotificationWorker({
     update: updateDb,
-    getConfig: (db) => (settingsOf(db)),
+    getConfig: (db) => ({ ...settingsOf(db), schoolPhone: db.contactInfo?.phone || "" }),
     onChange: () => io?.emit("db_change", { type: "parent_change" }),
   });
   notificationWorker.start();
@@ -1982,7 +1693,7 @@ export function createLocalFallbackRouter({ io = null } = {}) {
       id: m.id,
       code: m.code,
       name: m.name,
-      level: m.level || "Senior 1",
+      level: m.level || "",
     }));
 
     const seriesMap = new Map();
@@ -2035,7 +1746,7 @@ export function createLocalFallbackRouter({ io = null } = {}) {
           id: s.id,
           name: s.name,
           regNo: s.regNo,
-          level: s.level || "Senior 1",
+          level: s.level || "",
           courseCode: mod?.code || "",
           riskLevel: s.riskLevel || "Medium",
           attendance: s.attendanceRecorded === false ? null : Number(s.attendance || 0),
@@ -2059,7 +1770,7 @@ export function createLocalFallbackRouter({ io = null } = {}) {
         id: s.id,
         name: s.name,
         regNo: s.regNo,
-        level: s.level || "Senior 1",
+        level: s.level || "",
         courseCode: mod?.code || "",
         attendance: s.attendanceRecorded === false ? null : Number(s.attendance || 0),
         avgGrade: s.marksRecorded === false ? null : avg,
@@ -2175,8 +1886,8 @@ export function createLocalFallbackRouter({ io = null } = {}) {
       password_hash: hash,
       role: normalizedRole,
       campus: campus || "Nyagatare",
-      department: department || (normalizedRole === "TEACHER" ? "Mathematics & Sciences" : null),
-      phone: phone || "+250 788 000 000",
+      department: department || null,
+      phone: phone || "",
       status: status || "active",
       permissions: Array.isArray(permissions) ? cleanUserPermissions(normalizedRole, permissions) : permissionsForRole(normalizedRole),
       is_first_login: true,
@@ -2420,7 +2131,7 @@ export function createLocalFallbackRouter({ io = null } = {}) {
       phone,
       email: email || "",
       relationship: relationship || "Parent",
-      residence: residence || "Nyagatare Sector",
+      residence: residence || "",
       preferredLanguage: preferredLanguage || "",
       smsConsent: req.body.smsConsent !== false,
       studentId: student?.id || studentId || null,
@@ -2778,8 +2489,8 @@ export function createLocalFallbackRouter({ io = null } = {}) {
       password_hash: await bcrypt.hash(String(password), 10),
       role: "TEACHER",
       campus: "Nyagatare",
-      department: department || "Mathematics & Sciences",
-      phone: phone || "+250 788 000 000",
+      department: department || "",
+      phone: phone || "",
       is_first_login: true,
       created_at: new Date().toISOString(),
     };
@@ -2954,7 +2665,7 @@ export function createLocalFallbackRouter({ io = null } = {}) {
       id: `m-${Date.now()}`,
       code: cleanCode,
       name: String(name).trim(),
-      department: department || req.user?.department || "Mathematics & Sciences",
+      department: department || req.user?.department || "",
       semester: currentTerm(db) ? termLabel(currentTerm(db)) : semester || "",
       maxCat: Number(maxCat || 40),
       maxExam: Number(maxExam || 60),
@@ -3430,7 +3141,7 @@ export function createLocalFallbackRouter({ io = null } = {}) {
         emails: parentEmails,
         phone: parentPhones.join(" / "),
         email: parentEmails.join(", "),
-        address: locationAddress || "Nyagatare District",
+        address: locationAddress || "",
         relationship: fatherName && motherName ? "Parents" : req.body.parentRelationship || "Guardian",
         studentId: finalId,
         studentName: String(req.body.name).trim(),
@@ -3450,7 +3161,7 @@ export function createLocalFallbackRouter({ io = null } = {}) {
       dateOfBirth: req.body.dateOfBirth ? String(req.body.dateOfBirth).trim() : null,
       years: req.body.years ? String(req.body.years).trim() : String(new Date().getFullYear()),
       academicYear: req.body.academicYear ? String(req.body.academicYear).trim() : currentTerm(db)?.academicYear || String(new Date().getFullYear()),
-      department: req.body.department || targetMod?.department || "Mathematics & Sciences",
+      department: req.body.department || targetMod?.department || "",
       attendance: attendanceVal,
       attendanceRecorded: attendanceVal > 0,
       avgGrade: gradeVal,
@@ -3461,7 +3172,7 @@ export function createLocalFallbackRouter({ io = null } = {}) {
       cat: Number(req.body.cat ?? Math.round(gradeVal * 0.4)),
       exam: Number(req.body.exam ?? Math.round(gradeVal * 0.6)),
       discipline: req.body.discipline || "Good",
-      level: req.body.level || targetMod?.level || "Senior 1",
+      level: req.body.level || targetMod?.level || "",
       regNo: finalRegNo,
       campus: "Nyagatare",
       district: String(req.body.district || "").trim() || "Nyagatare",

@@ -138,7 +138,7 @@ export const createCampus = async (req, res, next) => {
 
     const newId = `c${Date.now()}`;
     const campusStatus = status || "active";
-    const websiteUrl = website || "https://gsnyagatare.rw";
+    const websiteUrl = website || "";
     const establishedDate = established ? new Date(established) : new Date();
 
     const result = await query(
