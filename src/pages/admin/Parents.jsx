@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { parentAPI, studentAPI } from "@/lib/api";
+import ContactImport from "@/components/shared/ContactImport";
 
 export default function Parents() {
   const [parents, setParents] = useState([]);
@@ -195,6 +196,8 @@ export default function Parents() {
           <Plus className="h-4 w-4" /> Register Parent / Guardian
         </button>
       </div>
+
+      <ContactImport students={students} onDone={loadData} />
 
       {/* Parent Engagement Summary */}
       <div className="grid gap-4 sm:grid-cols-3">

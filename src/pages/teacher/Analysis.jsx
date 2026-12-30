@@ -24,6 +24,7 @@ import {
 } from "lucide-react";
 import { Link, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
+import SupportList from "@/components/shared/SupportList";
 import { useStudentStore } from "@/stores/studentStore";
 import { useModuleStore } from "@/stores/moduleStore";
 import { useAuthStore } from "@/stores/authStore";
@@ -767,6 +768,8 @@ export default function Analysis() {
               )}
             </div>
           )}
+
+          {activeClassSummary && <SupportList moduleId={activeClassSummary.module.id} />}
 
           {/* Live KPI Cards */}
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">

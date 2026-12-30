@@ -8,11 +8,12 @@ import { enrollmentLimiter, loginLimiter } from "../middleware/rateLimit.js";
 import { calculateStudentRisk } from "../services/riskAnalysisService.js";
 import { isEmailConfigured, sendParentIssueEmail } from "../services/emailService.js";
 import { isSmsConfigured, normalizePhone, sendSms } from "../services/smsService.js";
-import { createNotificationWorker, trimNotificationLogs } from "../services/notificationQueue.js";
+import { createNotificationWorker, isQuietTime, trimNotificationLogs } from "../services/notificationQueue.js";
 import { generatePin, getSecret, hashPin, pinMatches } from "../utils/secret.js";
 import { createFileStore } from "../services/documentStore.js";
 import { currentTerm, isInTerm, sortedTerms, termLabel, termOf, validateTerm } from "../utils/terms.js";
 import { allStudents, decisionThisYear, levelInTerm, moveStudents, nextClasses, studentsInClass, undoMove } from "../utils/promotion.js";
+import { supportOutlook } from "../utils/support.js";
 import { registerParentPortal } from "./localParentPortal.js";
 import { DEFAULT_SYSTEM_SETTINGS, DEFAULT_ROLES_MATRIX } from "./settingsRoutes.js";
 
@@ -128,8 +129,8 @@ function collectParentContacts(student = {}, parentRecord = null) {
 const RW_SMS = {
   absence: (name, date) =>
     `G.S NYAGATARE: Turabamenyesha ko umwana wanyu ${name} atageze ku ishuri ku wa ${date}. Mwatumenyesha impamvu.`,
-  summons: (name, days) =>
-    `G.S NYAGATARE: Umwana wanyu ${name} amaze gusiba iminsi ${days} muri iki cyumweru. Turabasaba kuza ku ishuri tukabiganiraho.`,
+  summons: (name, date, days) =>
+    `G.S NYAGATARE: Umwana wanyu ${name} yasibye ku wa ${date} (iminsi ${days} muri iki gihembwe). Turabasaba kuza ku ishuri gusobanura impamvu.`,
   attendance: (name, rate) =>
     `G.S NYAGATARE: Ubwitabire bw'umwana wanyu ${name} buri kuri ${rate}%. Turabasaba kumukurikirana no kuvugana n'ishuri.`,
   marks: (name, rate) =>
@@ -159,8 +160,10 @@ async function dispatchParentIssueAlerts(
     subject,
     message,
     messageRw = null,
+    details = "",
     alertKey = null,
     repeatAfterDays = 7,
+    absenceDate = null,
     actorName = "School Staff",
     actorRole = "TEACHER",
     ipAddress = "127.0.0.1",
@@ -179,7 +182,7 @@ async function dispatchParentIssueAlerts(
     const repeated = db.notificationLogs.some(
       (l) => l.alertKey === alertKey && l.studentId === student?.id && l.status !== "failed" && Date.parse(l.createdAt) > since
     );
-    if (repeated) return nothing;
+    if (repeated) return { ...nothing, repeated: true };
   }
 
   const contacts = collectParentContacts(student, linkedParent);
@@ -190,6 +193,9 @@ async function dispatchParentIssueAlerts(
   let smsText = message;
   if (messageRw && language === "RW") smsText = messageRw;
   else if (messageRw && language === "EN_RW") smsText = `${messageRw}\n${message}`;
+
+  // Email has room for both languages and the details.
+  const emailText = [messageRw, message, details].filter(Boolean).join("\n\n");
 
   const enqueue = (channel, recipients, configured, text) => {
     db.notificationLogs.unshift({
@@ -204,6 +210,7 @@ async function dispatchParentIssueAlerts(
       subject,
       message: text,
       alertKey: configured ? alertKey : null,
+      absenceDate: absenceDate || undefined,
       createdAt: new Date().toISOString(),
     });
     appendAuditLog(db, {
@@ -222,7 +229,7 @@ async function dispatchParentIssueAlerts(
   const smsAllowed = cfg.smsEnabled !== false && linkedParent?.smsConsent !== false && phones.length > 0;
   const smsDispatched = smsAllowed && enqueue("SMS", phones, isSmsConfigured(), smsText);
   const emailDispatched =
-    cfg.emailEnabled !== false && emails.length > 0 && enqueue("EMAIL", emails, isEmailConfigured(), message);
+    cfg.emailEnabled !== false && emails.length > 0 && enqueue("EMAIL", emails, isEmailConfigured(), emailText);
 
   db.notificationLogs = trimNotificationLogs(db.notificationLogs);
   if (smsDispatched || emailDispatched) notificationWorker?.kick();
@@ -239,12 +246,37 @@ async function dispatchParentIssueAlerts(
 const isEnrolledIn = (db, stu, moduleId) =>
   stu.moduleId === moduleId || (db.enrollments || []).some((e) => e.studentId === stu.id && e.moduleId === moduleId);
 
+const passMarkOf = (db) => Number(db.systemSettings?.gpaWarningLimit ?? DEFAULT_SYSTEM_SETTINGS.gpaWarningLimit) || 60;
+
+/** Students of one subject who may need extra support before the term ends, weakest first. */
+function supportList(db, moduleId) {
+  const mod = db.modules.find((m) => m.id === moduleId);
+  if (!mod) return [];
+  const term = currentTerm(db);
+  const scale = { passMark: passMarkOf(db), maxCat: Number(mod.maxCat || 40), maxExam: Number(mod.maxExam || 60) };
+  return db.students
+    .filter((s) => isEnrolledIn(db, s, moduleId))
+    .map((s) => {
+      const outlook = supportOutlook(computeMarks(db, s.id, mod), scale);
+      if (!outlook) return null;
+      const planned = (db.interventions || []).find(
+        (i) => i.studentId === s.id && i.type === EXTRA_SUPPORT && (!i.moduleId || i.moduleId === moduleId) && isInSupportPeriod(term, i.date)
+      );
+      return { studentId: s.id, name: s.name, regNo: s.regNo, ...outlook, supportPlanned: planned ? { date: planned.date, by: planned.teacherName } : null };
+    })
+    .filter(Boolean)
+    .sort((a, b) => a.level.localeCompare(b.level) || a.avgGrade - b.avgGrade);
+}
+const EXTRA_SUPPORT = "Extra Support";
+// Support is often planned in the holiday after the last lesson, so only the start date counts.
+const isInSupportPeriod = (term, date) => !term || String(date || "") >= term.startDate;
+
 /** Recalculate risk from what is really recorded. */
-const riskFor = (stu, options = {}) =>
+const riskFor = (db, stu, options = {}) =>
   calculateStudentRisk(
     stu.attendanceRecorded === false ? null : Number(stu.attendance || 0),
     stu.marksRecorded === false ? null : Number(stu.avgGrade || 0),
-    { disciplineScore: stu.disciplineScore, feesPaidPercent: stu.feesPaidPercent, level: stu.level, ...options }
+    { disciplineScore: stu.disciplineScore, feesPaidPercent: stu.feesPaidPercent, level: stu.level, passMark: passMarkOf(db), ...options }
   );
 
 /** Attendance for one student in a term (current by default); pass moduleId for one subject, or null for all. */
@@ -373,7 +405,7 @@ async function recalculateAllStudents(db, previousTerm) {
       stu.assessmentsSummary = marks?.summary ?? [];
     }
     // Skip the AI text here: hundreds of calls would block every other save.
-    const r = await riskFor(stu, { skipAi: true });
+    const r = await riskFor(db, stu, { skipAi: true });
     stu.riskLevel = r.riskLevel;
     stu.confidenceScore = r.confidenceScore;
     stu.aiDescription = r.analysis.description;
@@ -1928,10 +1960,10 @@ export function createLocalFallbackRouter({ io = null } = {}) {
       if (Number(s.missedDays || 0) >= Number(cfg.repeatedAbsenceDays || 3)) {
         return `Repeated absences (${s.missedDays} days)`;
       }
-      if (Number(s.attendance || 0) < attendanceLimit) {
+      if (s.attendanceRecorded !== false && Number(s.attendance || 0) < attendanceLimit) {
         return `Attendance ${s.attendance}%`;
       }
-      if (Number(s.avgGrade || 0) < gpaWarningLimit) {
+      if (s.marksRecorded !== false && Number(s.avgGrade || 0) < gpaWarningLimit) {
         return `Low performance (${s.avgGrade}%)`;
       }
       return `Att ${s.attendance}% • Avg ${s.avgGrade}%`;
@@ -1972,7 +2004,8 @@ export function createLocalFallbackRouter({ io = null } = {}) {
       const mod = db.modules.find((m) => m.id === s.moduleId);
       const avg = Number(s.avgGrade || 0);
       let status = "Needs Support";
-      if (avg >= 75 && s.riskLevel === "Low") status = "Good";
+      if (s.marksRecorded === false) status = s.riskLevel === "Low" ? "On Track" : "Needs Support";
+      else if (avg >= 75 && s.riskLevel === "Low") status = "Good";
       else if (avg >= gpaWarningLimit && s.riskLevel !== "High") status = "On Track";
       return {
         id: s.id,
@@ -2254,10 +2287,10 @@ export function createLocalFallbackRouter({ io = null } = {}) {
     if (!email.includes("@")) return res.status(400).json({ success: false, message: "Enter a valid email address." });
     if (!isEmailConfigured()) return res.status(422).json({ success: false, message: "Email provider is not configured." });
     const result = await sendParentIssueEmail({ toEmails: [email], issueTitle: "Test message", issueDetails: "Test from the Early Warning System." });
-    if (!result.sent.length) return res.status(422).json({ success: false, message: "The email provider rejected the message." });
+    if (!result.sent.length) return res.status(422).json({ success: false, message: result.error || "The email provider rejected the message." });
     return res.status(200).json({ success: true, message: `Test email accepted for ${email}.` });
   });
-  router.patch("/settings/thresholds", protect, authorize("CAMPUS_ADMIN", "SUPER_ADMIN"), (req, res) => {
+  router.patch("/settings/thresholds", protect, authorize("CAMPUS_ADMIN", "SUPER_ADMIN"), async (req, res) => {
     const db = readDb();
     const { attendanceLimit, gpaWarningLimit, repeatedAbsenceDays, autoWarningSms } = req.body || {};
     db.systemSettings = {
@@ -2268,6 +2301,8 @@ export function createLocalFallbackRouter({ io = null } = {}) {
       ...(repeatedAbsenceDays !== undefined ? { repeatedAbsenceDays: Number(repeatedAbsenceDays) } : {}),
       ...(autoWarningSms !== undefined ? { autoWarningSms: Boolean(autoWarningSms) } : {}),
     };
+    // The risk level depends on the pass mark.
+    if (gpaWarningLimit !== undefined) await recalculateAllStudents(db, currentTerm(db));
     appendAuditLog(db, {
       user: req.user?.name || "School Administrator",
       role: req.user?.role || "CAMPUS_ADMIN",
@@ -2360,11 +2395,78 @@ export function createLocalFallbackRouter({ io = null } = {}) {
     emitChange(req, "parent_change", { id: parent.id });
     return res.status(201).json({ success: true, parent });
   });
+  /** Fill in parent contacts for many students at once. Only the given values change. */
+  router.post("/parents/import", protect, authorize("CAMPUS_ADMIN", "SUPER_ADMIN"), (req, res) => {
+    const rows = Array.isArray(req.body?.rows) ? req.body.rows : [];
+    if (!rows.length || rows.length > 5000) {
+      return res.status(400).json({ success: false, message: "The file has no rows to import." });
+    }
+    const db = readDb();
+    if (!Array.isArray(db.parents)) db.parents = [];
+    const byRegNo = new Map(db.students.map((s) => [String(s.regNo || "").trim().toLowerCase(), s]));
+    const errors = [];
+    let saved = 0;
+    let empty = 0;
+    rows.forEach((row, i) => {
+      const [regNo, name, phoneText, email] = ["regNo", "parentName", "phone", "email"].map((k) => String(row?.[k] ?? "").trim());
+      const fail = (message) => errors.push({ line: Number(row?.line) || i + 2, regNo, message });
+      if (!phoneText && !email) { empty += 1; return; }
+      const student = byRegNo.get(regNo.toLowerCase());
+      if (!student) return void fail("No student has this registration number.");
+      const phones = phoneText.split(/[/,;]/).map((p) => p.trim()).filter(Boolean);
+      const badPhone = phones.find((p) => !normalizePhone(p));
+      if (badPhone) return void fail(`"${badPhone}" is not a Rwandan mobile number.`);
+      if (email && !/^[^\s@,;]+@[^\s@,;]+\.[^\s@,;]+$/.test(email)) return void fail(`"${email}" is not an email address.`);
+
+      let parent = db.parents.find((p) => p.id === student.parentId || p.studentId === student.id);
+      if (!parent) {
+        parent = {
+          id: `par-${Date.now()}-${i}`, name: name || "Parent / Guardian", phone: "", email: "", relationship: "Parent",
+          residence: "Nyagatare Sector", preferredLanguage: "RW", smsConsent: true, studentId: student.id, studentName: student.name,
+          engagementStatus: "Registered", smsSentCount: 0, lastContacted: null, feedback: [],
+        };
+        db.parents.unshift(parent);
+      }
+      student.parentId = parent.id;
+      if (name) parent.name = name;
+      if (phones.length) {
+        const clean = [...new Set(phones.map(normalizePhone))];
+        for (const record of [parent, student]) Object.assign(record, { fatherPhone: null, motherPhone: null });
+        Object.assign(parent, { phone: clean.join(" / "), phones: clean });
+        Object.assign(student, { parentPhone: parent.phone, parentPhones: clean });
+      }
+      if (email) {
+        for (const record of [parent, student]) Object.assign(record, { fatherEmail: null, motherEmail: null });
+        Object.assign(parent, { email: email.toLowerCase(), emails: [email.toLowerCase()] });
+        Object.assign(student, { parentEmail: parent.email, parentEmails: parent.emails });
+      }
+      student.parentName = parent.name;
+      saved += 1;
+    });
+    if (saved) {
+      appendAuditLog(db, {
+        user: req.user.name,
+        role: req.user.role,
+        action: `Imported parent contacts for ${saved} student(s)`,
+        category: "USER_MANAGEMENT",
+        severity: "info",
+        ipAddress: req.ip || "127.0.0.1",
+      });
+      writeDb(db);
+      emitChange(req, "parent_change");
+      emitChange(req, "student_change");
+    }
+    return res.status(200).json({
+      success: true, saved, empty, errors,
+      message: `Saved contacts for ${saved} student(s).${errors.length ? ` ${errors.length} row(s) need correcting.` : ""}`,
+    });
+  });
   router.put("/parents/:id", protect, authorize("CAMPUS_ADMIN", "SUPER_ADMIN"), (req, res) => {
     const db = readDb();
     const parent = (db.parents || []).find((p) => p.id === req.params.id);
     if (!parent) return res.status(404).json({ success: false, message: "Parent/Guardian not found." });
     const previousPhone = parent.phone;
+    const previousEmail = parent.email;
     assignAllowed(parent, req.body, [
       "name", "phone", "email", "relationship", "residence", "preferredLanguage",
       "studentId", "studentName", "engagementStatus",
@@ -2381,6 +2483,19 @@ export function createLocalFallbackRouter({ io = null } = {}) {
         if (record !== parent) {
           record.parentPhone = parent.phone;
           record.parentPhones = current;
+        }
+      }
+    }
+    if (req.body?.email !== undefined && parent.email !== previousEmail) {
+      const current = String(parent.email || "").split(/[,;]/).map((e) => e.trim().toLowerCase()).filter((e) => e.includes("@"));
+      for (const record of [parent, ...db.students.filter((s) => s.parentId === parent.id || s.id === parent.studentId)]) {
+        for (const key of ["fatherEmail", "motherEmail"]) {
+          if (record[key] && !current.includes(String(record[key]).toLowerCase())) record[key] = null;
+        }
+        if (record === parent) record.emails = current;
+        else {
+          record.parentEmail = parent.email;
+          record.parentEmails = current;
         }
       }
     }
@@ -3101,7 +3216,7 @@ export function createLocalFallbackRouter({ io = null } = {}) {
   router.post("/students/re-analyze-all", protect, authorize("CAMPUS_ADMIN", "SUPER_ADMIN"), async (req, res) => {
     const db = readDb();
     for (const s of db.students) {
-      const r = await riskFor(s);
+      const r = await riskFor(db, s);
       s.riskLevel = r.riskLevel;
       s.confidenceScore = r.confidenceScore;
       s.aiDescription = r.analysis.description;
@@ -3216,7 +3331,7 @@ export function createLocalFallbackRouter({ io = null } = {}) {
     // The form sends 0 when nothing is known yet, so 0 means "not recorded".
     const attendanceVal = Number(req.body.attendance) || 0;
     const gradeVal = Number(req.body.avgGrade) || 0;
-    const r = await calculateStudentRisk(attendanceVal > 0 ? attendanceVal : null, gradeVal > 0 ? gradeVal : null);
+    const r = await calculateStudentRisk(attendanceVal > 0 ? attendanceVal : null, gradeVal > 0 ? gradeVal : null, { passMark: passMarkOf(db) });
 
     const fatherName = String(req.body.fatherName || "").trim();
     const motherName = String(req.body.motherName || "").trim();
@@ -3428,7 +3543,7 @@ export function createLocalFallbackRouter({ io = null } = {}) {
     }
 
     if (metricsChanged || s.attendanceRecorded !== false || s.marksRecorded !== false) {
-      const r = await riskFor(s);
+      const r = await riskFor(db, s);
       s.riskLevel = r.riskLevel;
       s.confidenceScore = r.confidenceScore;
       s.aiDescription = r.analysis.description;
@@ -3478,7 +3593,7 @@ export function createLocalFallbackRouter({ io = null } = {}) {
     const nextFees = Number(req.body?.feesPaidPercent ?? s.feesPaidPercent ?? 100);
     s.disciplineScore = Number.isFinite(nextDiscipline) ? nextDiscipline : 100;
     s.feesPaidPercent = Number.isFinite(nextFees) ? nextFees : 100;
-    const r = await riskFor(s);
+    const r = await riskFor(db, s);
     s.riskLevel = r.riskLevel;
     s.confidenceScore = r.confidenceScore;
     s.aiDescription = r.analysis.description;
@@ -3587,6 +3702,7 @@ export function createLocalFallbackRouter({ io = null } = {}) {
       studentName: s.name,
       teacherName: req.user?.name || "Class Teacher",
       type: issueType,
+      moduleId: req.body.moduleId || undefined,
       note: issueNote,
       status: dispatched.smsDispatched || dispatched.emailDispatched ? "Parent Notified" : req.body.status || "Logged",
       date: req.body.date || new Date().toISOString().slice(0, 10),
@@ -3754,14 +3870,30 @@ export function createLocalFallbackRouter({ io = null } = {}) {
     attendanceListCache.set(cacheKey, { ts: Date.now(), payload });
     return res.status(200).json(payload);
   });
-  const getIsoWeekKey = (dateStr) => {
-    const parts = String(dateStr || "").split("-").map(Number);
-    if (parts.length !== 3 || parts.some((n) => !Number.isFinite(n))) return "unknown-week";
-    const dt = new Date(Date.UTC(parts[0], parts[1] - 1, parts[2]));
-    const dow = dt.getUTCDay();
-    const mondayOffset = dow === 0 ? -6 : 1 - dow;
-    dt.setUTCDate(dt.getUTCDate() + mondayOffset);
-    return dt.toISOString().slice(0, 10);
+  /** The days a student was absent in the same term as `date`, oldest first. */
+  const absentDaysInTerm = (db, studentId, date) => {
+    const dateOf = new Map((db.sessions || []).map((s) => [s.id, s.date]));
+    const termId = termOf(db, date)?.id;
+    const days = new Set();
+    for (const rec of db.attendanceRecords || []) {
+      if (rec.attendanceMap?.[studentId] !== "absent") continue;
+      const day = dateOf.get(rec.sessionId) || String(rec.updatedAt || "").slice(0, 10);
+      if (day && termOf(db, day)?.id === termId) days.add(day);
+    }
+    return [...days].sort();
+  };
+
+  /** A corrected register withdraws messages that have not left yet (for example during quiet hours). */
+  const withdrawAbsenceMessages = (db, corrected) => {
+    for (const [studentId, dates] of corrected) {
+      for (const date of dates) {
+        if (absentDaysInTerm(db, studentId, date).includes(date)) continue; // still absent in another subject
+        const isWaiting = (l) => l.studentId === studentId && l.absenceDate === date && l.status === "queued";
+        if (!(db.notificationLogs || []).some(isWaiting)) continue;
+        db.notificationLogs = db.notificationLogs.filter((l) => !isWaiting(l));
+        db.interventions = (db.interventions || []).filter((i) => !(i.studentId === studentId && i.absenceDate === date));
+      }
+    }
   };
 
   const recomputeModuleAttendance = async (
@@ -3769,15 +3901,21 @@ export function createLocalFallbackRouter({ io = null } = {}) {
     moduleId,
     {
       newlyAbsentDatesByStudent = new Map(),
+      correctedDatesByStudent = new Map(),
       actorName = "Class Teacher",
       actorRole = "TEACHER",
       ipAddress = "127.0.0.1",
     } = {}
   ) => {
-    const sessionById = new Map((db.sessions || []).map((s) => [s.id, s]));
     const cfg = { ...DEFAULT_SYSTEM_SETTINGS, ...(db.systemSettings || {}) };
     const modObj = (db.modules || []).find((m) => m.id === moduleId);
     if (!Array.isArray(db.interventions)) db.interventions = [];
+    withdrawAbsenceMessages(db, correctedDatesByStudent);
+
+    // A parent who was just told about an absence does not need a second message about the percentage.
+    const weekAgo = Date.now() - 7 * 24 * 60 * 60 * 1000;
+    const toldOfAbsenceRecently = (studentId) =>
+      (db.notificationLogs || []).some((l) => l.studentId === studentId && l.absenceDate && Date.parse(l.createdAt) > weekAgo);
 
     let alertsTriggered = 0;
     let summonsTriggered = 0;
@@ -3794,130 +3932,86 @@ export function createLocalFallbackRouter({ io = null } = {}) {
       const own = computeAttendance(db, stu.id, moduleId);
       const overall = computeAttendance(db, stu.id);
 
-      // Collect all distinct absent dates per Mon-Sun week across the student's attendance records
-      const absentDatesByWeek = new Map();
-      (db.attendanceRecords || []).forEach((rec) => {
-        if (rec.attendanceMap?.[stu.id] !== "absent") return;
-        const sess = sessionById.get(rec.sessionId);
-        const dateStr = sess?.date || (rec.updatedAt ? String(rec.updatedAt).slice(0, 10) : "");
-        if (!dateStr) return;
-        const wk = getIsoWeekKey(dateStr);
-        if (!absentDatesByWeek.has(wk)) absentDatesByWeek.set(wk, new Set());
-        absentDatesByWeek.get(wk).add(dateStr);
-      });
-
       if (overall) {
         stu.attendanceRecorded = true;
         stu.attendance = overall.attendance;
         stu.missedDays = overall.missedDays;
         stu.attendanceFromRecords = true;
-        const risk = await riskFor(stu);
+        const risk = await riskFor(db, stu);
         stu.riskLevel = risk.riskLevel;
         stu.confidenceScore = risk.confidenceScore;
         stu.aiDescription = risk.analysis.description;
-        if (!own) continue;
-
-        const newlyAbsentDates = newlyAbsentDatesByStudent.get(stu.id);
-        const hasNewAbsence = Boolean(newlyAbsentDates && newlyAbsentDates.size > 0);
-        const touchedWeeks = hasNewAbsence
-          ? Array.from(newlyAbsentDates).map((d) => getIsoWeekKey(d))
-          : [];
-
-        let summonedWeekKey = null;
-        let summonedWeekDates = [];
-        for (const wk of touchedWeeks) {
-          const wkDates = absentDatesByWeek.get(wk);
-          if (wkDates && wkDates.size >= 2) {
-            summonedWeekKey = wk;
-            summonedWeekDates = Array.from(wkDates).sort();
-            break;
-          }
-        }
-
-        if (summonedWeekKey) {
-          const disp = await dispatchParentIssueAlerts(db, {
-            student: stu,
-            messageRw: RW_SMS.summons(stu.name, summonedWeekDates.length),
-            subject: `Urgent School Visit Request: ${stu.name} (${summonedWeekDates.length} Absences This Week)`,
-            message: `G.S. NYAGATARE URGENT NOTICE: Your child ${stu.name} has been absent for ${summonedWeekDates.length} days this week (${summonedWeekDates.join(", ")}) in ${modObj?.name || moduleId}. You are kindly requested to come to the school as soon as possible to meet the class teacher / school administration regarding your child's attendance.`,
-            actorName,
-            actorRole,
-            ipAddress,
-          });
-          if (disp.smsDispatched || disp.emailDispatched) alertsTriggered += 1;
-          summonsTriggered += 1;
-          notifiedStudents.push({
-            studentId: stu.id,
-            studentName: stu.name,
-            phones: disp.phones,
-            emails: disp.emails,
-            smsDispatched: disp.smsDispatched,
-            emailDispatched: disp.emailDispatched,
-            weeklySummons: true,
-            weeklyAbsences: summonedWeekDates.length,
-            weekDates: summonedWeekDates,
-          });
-
-          const alreadyLoggedSummons = db.interventions.some(
-            (i) => i.studentId === stu.id && i.weekKey === summonedWeekKey && i.type === "School Visit Request (2+ Weekly Absences)"
-          );
-          if (!alreadyLoggedSummons) {
-            db.interventions.unshift({
-              id: `int-summons-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
-              studentId: stu.id,
-              studentName: stu.name,
-              teacherName: actorName,
-              weekKey: summonedWeekKey,
-              type: "School Visit Request (2+ Weekly Absences)",
-              note: `Automated SMS/email queued asking parent/guardian to come to school after ${summonedWeekDates.length} absences in the week of ${summonedWeekKey} (${summonedWeekDates.join(", ")}).`,
-              status: disp.smsDispatched || disp.emailDispatched ? "Parent Notified" : "Pending Contact",
-              date: new Date().toISOString().slice(0, 10),
-              createdAt: new Date().toISOString(),
-            });
-          }
-        } else if (hasNewAbsence || (cfg.autoWarningSms !== false && own.attendance < Number(cfg.attendanceLimit || 80))) {
-          const latestAbsentDate = hasNewAbsence ? Array.from(newlyAbsentDates).sort().pop() : "";
-          const disp = await dispatchParentIssueAlerts(db, {
-            student: stu,
-            subject: hasNewAbsence
-              ? `Absence Notification (${modObj?.code || moduleId})`
-              : `Attendance Alert (${own.attendance}%)`,
-            messageRw: hasNewAbsence
-              ? RW_SMS.absence(stu.name, latestAbsentDate)
-              : RW_SMS.attendance(stu.name, own.attendance),
-            alertKey: hasNewAbsence ? null : `attendance:${moduleId}`,
-            message: hasNewAbsence
-              ? `G.S. NYAGATARE Attendance Notice: Your child ${stu.name} was marked ABSENT on ${latestAbsentDate} in ${modObj?.name || moduleId}. Current attendance rate is ${own.attendance}% (${own.missedDays} total absence(s)).`
-              : `G.S. NYAGATARE Attendance Alert: Your child ${stu.name} has ${own.attendance}% attendance in ${modObj?.name || moduleId} (${own.missedDays} total absence(s)), which is below the ${Number(cfg.attendanceLimit || 80)}% school threshold.`,
-            actorName,
-            actorRole,
-            ipAddress,
-          });
-          if (disp.smsDispatched || disp.emailDispatched) alertsTriggered += 1;
-          if (hasNewAbsence) {
-            notifiedStudents.push({
-              studentId: stu.id,
-              studentName: stu.name,
-              phones: disp.phones,
-              emails: disp.emails,
-              smsDispatched: disp.smsDispatched,
-              emailDispatched: disp.emailDispatched,
-              weeklySummons: false,
-              weeklyAbsences: touchedWeeks.length
-                ? Math.max(...touchedWeeks.map((wk) => absentDatesByWeek.get(wk)?.size || 0))
-                : 1,
-            });
-          }
-        }
       } else {
         stu.attendanceRecorded = false;
         stu.attendanceFromRecords = false;
         stu.attendance = 0;
         stu.missedDays = 0;
-        const risk = await riskFor(stu);
+        const risk = await riskFor(db, stu);
         stu.riskLevel = risk.riskLevel;
         stu.confidenceScore = risk.confidenceScore;
         stu.aiDescription = risk.analysis.description;
+      }
+
+      // Absence messages do not depend on the current term: parents must hear about every absence.
+      const newDates = [...(newlyAbsentDatesByStudent.get(stu.id) || [])].sort();
+      const who = { student: stu, actorName, actorRole, ipAddress };
+      const className = modObj?.name || moduleId;
+
+      if (newDates.length > 0) {
+        const date = newDates.at(-1);
+        const days = absentDaysInTerm(db, stu.id, date);
+        // First absence: tell the parent. From the second day on: ask the parent to come to school.
+        const summons = days.length >= 2;
+        const disp = await dispatchParentIssueAlerts(db, {
+          ...who,
+          subject: summons
+            ? `Please come to school: ${stu.name} was absent ${days.length} days`
+            : `${stu.name} was absent on ${date}`,
+          messageRw: summons ? RW_SMS.summons(stu.name, date, days.length) : RW_SMS.absence(stu.name, date),
+          message: summons
+            ? `G.S NYAGATARE: Your child ${stu.name} was absent on ${date} (${days.length} days this term). Please come to school to explain why.`
+            : `G.S NYAGATARE: Your child ${stu.name} was absent from school on ${date}. Please tell us the reason.`,
+          details: summons ? `Absent on: ${days.join(", ")}` : "",
+          absenceDate: date,
+          // Several subjects can mark the same day; the parent needs one message.
+          alertKey: `absence:${date}`,
+          repeatAfterDays: 400,
+        });
+        if (disp.smsDispatched || disp.emailDispatched) alertsTriggered += 1;
+        if (disp.repeated) continue;
+        notifiedStudents.push({ studentId: stu.id, studentName: stu.name, summons, absentDays: days.length, ...disp });
+
+        if (summons) {
+          summonsTriggered += 1;
+          if (!db.interventions.some((i) => i.studentId === stu.id && i.absenceDate === date)) {
+            db.interventions.unshift({
+              id: `int-summons-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+              studentId: stu.id,
+              studentName: stu.name,
+              teacherName: actorName,
+              absenceDate: date,
+              type: "School Visit Request (Repeated Absence)",
+              note: `Parent asked to come to school after ${days.length} absences this term (${days.join(", ")}).`,
+              status: disp.smsDispatched || disp.emailDispatched ? "Parent Notified" : "Pending Contact",
+              date: new Date().toISOString().slice(0, 10),
+              createdAt: new Date().toISOString(),
+            });
+          }
+        }
+      } else if (
+        own &&
+        cfg.autoWarningSms !== false &&
+        own.attendance < Number(cfg.attendanceLimit || 80) &&
+        !toldOfAbsenceRecently(stu.id)
+      ) {
+        const disp = await dispatchParentIssueAlerts(db, {
+          ...who,
+          subject: `Attendance Alert (${own.attendance}%)`,
+          messageRw: RW_SMS.attendance(stu.name, own.attendance),
+          alertKey: `attendance:${moduleId}`,
+          message: `G.S NYAGATARE: Your child ${stu.name} has ${own.attendance}% attendance in ${className}, below the school limit of ${Number(cfg.attendanceLimit || 80)}%.`,
+        });
+        if (disp.smsDispatched || disp.emailDispatched) alertsTriggered += 1;
       }
     }
     return { alertsTriggered, summonsTriggered, notifiedStudents };
@@ -3955,6 +4049,11 @@ export function createLocalFallbackRouter({ io = null } = {}) {
         newlyAbsentDatesByStudent.get(stuId).add(sessDate);
       }
     });
+    const correctedDatesByStudent = new Map(
+      Object.keys(prevMap)
+        .filter((stuId) => prevMap[stuId] === "absent" && cleanedMap[stuId] !== "absent")
+        .map((stuId) => [stuId, new Set([sessDate])])
+    );
 
     const entry = {
       id: isUpdate ? db.attendanceRecords[existingIdx].id : `att-${Date.now()}`,
@@ -3976,6 +4075,7 @@ export function createLocalFallbackRouter({ io = null } = {}) {
       moduleId,
       {
         newlyAbsentDatesByStudent,
+        correctedDatesByStudent,
         actorName: req.user?.name || "Class Teacher",
         actorRole: req.user?.role || "TEACHER",
         ipAddress: req.ip || "127.0.0.1",
@@ -3999,7 +4099,7 @@ export function createLocalFallbackRouter({ io = null } = {}) {
       alertsTriggered,
       summonsTriggered,
       notifiedStudents,
-      message: `${isUpdate ? "Attendance record updated." : "Daily attendance register saved."}${alertsTriggered > 0 ? ` Queued alert(s) to ${alertsTriggered} parent(s).` : ""}${summonsTriggered > 0 ? ` Requested ${summonsTriggered} parent(s) to visit school (2+ absences this week).` : ""}${outsideTermNote(db, [sessDate])}`,
+      message: `${isUpdate ? "Attendance record updated." : "Daily attendance register saved."}${alertsTriggered > 0 ? ` Queued alert(s) to ${alertsTriggered} parent(s).` : ""}${summonsTriggered > 0 ? ` Requested ${summonsTriggered} parent(s) to visit school (absent more than once this term).` : ""}${outsideTermNote(db, [sessDate])}`,
       record: entry,
     });
   };
@@ -4038,6 +4138,7 @@ export function createLocalFallbackRouter({ io = null } = {}) {
     if (!Array.isArray(db.sessions)) db.sessions = [];
     if (!Array.isArray(db.attendanceRecords)) db.attendanceRecords = [];
 
+    const correctedDatesByStudent = new Map();
     const newlyAbsentDatesByStudent = new Map();
     let savedSessionsCount = 0;
     const savedDates = [];
@@ -4081,6 +4182,11 @@ export function createLocalFallbackRouter({ io = null } = {}) {
           newlyAbsentDatesByStudent.get(stuId).add(effDate);
         }
       });
+      Object.keys(prevMap).forEach((stuId) => {
+        if (prevMap[stuId] !== "absent" || cleanedMap[stuId] === "absent") return;
+        if (!correctedDatesByStudent.has(stuId)) correctedDatesByStudent.set(stuId, new Set());
+        correctedDatesByStudent.get(stuId).add(effDate);
+      });
 
       if (Object.keys(cleanedMap).length === 0) {
         if (existingIdx >= 0) db.attendanceRecords.splice(existingIdx, 1);
@@ -4108,6 +4214,7 @@ export function createLocalFallbackRouter({ io = null } = {}) {
       moduleId,
       {
         newlyAbsentDatesByStudent,
+        correctedDatesByStudent,
         actorName: req.user?.name || "Class Teacher",
         actorRole: req.user?.role || "TEACHER",
         ipAddress: req.ip || "127.0.0.1",
@@ -4142,12 +4249,51 @@ export function createLocalFallbackRouter({ io = null } = {}) {
       summonsTriggered,
       notifiedStudents,
       savedSessionsCount,
-      message: `Saved attendance across ${savedSessionsCount} day(s).${alertsTriggered > 0 ? ` Queued alert(s) to ${alertsTriggered} parent(s).` : ""}${summonsTriggered > 0 ? ` Requested ${summonsTriggered} parent(s) to visit school (2+ absences this week).` : ""}${outsideTermNote(db, savedDates)}`,
+      message: `Saved attendance across ${savedSessionsCount} day(s).${alertsTriggered > 0 ? ` Queued alert(s) to ${alertsTriggered} parent(s).` : ""}${summonsTriggered > 0 ? ` Requested ${summonsTriggered} parent(s) to visit school (absent more than once this term).` : ""}${outsideTermNote(db, savedDates)}`,
       sessions: updatedSessions,
       register: registerMap,
       history: updatedRecords,
     });
   };
+  // What happened to the message for every student absent on one day, including why none was sent.
+  router.get("/attendance/messages", protect, (req, res) => {
+    const { moduleId, date } = req.query;
+    const db = readDb();
+    if (!canTeacherAccessModule(db, req.user, moduleId)) {
+      return res.status(403).json({ success: false, message: "Access denied: Unassigned class/subject." });
+    }
+    const cfg = { ...DEFAULT_SYSTEM_SETTINGS, ...(db.systemSettings || {}) };
+    const sessionIds = new Set((db.sessions || []).filter((s) => s.moduleId === moduleId && s.date === date).map((s) => s.id));
+    const absentIds = new Set(
+      (db.attendanceRecords || [])
+        .filter((r) => r.moduleId === moduleId && sessionIds.has(r.sessionId))
+        .flatMap((r) => Object.keys(r.attendanceMap || {}).filter((id) => r.attendanceMap[id] === "absent"))
+    );
+    const messages = db.students.filter((s) => absentIds.has(s.id)).map((s) => {
+      const parent = (db.parents || []).find((p) => p.id === s.parentId || p.studentId === s.id) || null;
+      const contacts = collectParentContacts(s, parent);
+      const logs = (db.notificationLogs || []).filter((l) => l.studentId === s.id && l.absenceDate === date);
+      const state = (channel, reason) => {
+        const log = logs.find((l) => l.channel === channel);
+        if (log) return { status: log.status, to: log.recipients, error: log.error || null };
+        return { status: "none", reason: reason || "Not sent" };
+      };
+      const days = absentDaysInTerm(db, s.id, date);
+      return {
+        studentId: s.id,
+        name: s.name,
+        absentDays: days.length,
+        summons: logs.length ? /come to school/i.test(logs[0].subject) : days.length >= 2,
+        sms: state("SMS",
+          !contacts.phones.some(normalizePhone) ? "No parent phone saved"
+            : parent?.smsConsent === false ? "Parent refused SMS"
+              : cfg.smsEnabled === false ? "SMS is turned off" : ""),
+        email: state("EMAIL", !contacts.emails.length ? "No parent email saved" : cfg.emailEnabled === false ? "Email is turned off" : ""),
+      };
+    });
+    return res.status(200).json({ success: true, messages, smsWaiting: isQuietTime(cfg), smsResumesAt: cfg.quietHoursEnd });
+  });
+
   router.post("/attendance/monthly-register", protect, saveMonthlyAttendance);
   router.put("/attendance/monthly-register", protect, saveMonthlyAttendance);
 
@@ -4195,7 +4341,7 @@ export function createLocalFallbackRouter({ io = null } = {}) {
         continue;
       }
 
-      const r = await riskFor(stu);
+      const r = await riskFor(db, stu);
       stu.riskLevel = r.riskLevel;
       stu.confidenceScore = r.confidenceScore;
       stu.aiDescription = r.analysis.description;
@@ -4243,6 +4389,20 @@ export function createLocalFallbackRouter({ io = null } = {}) {
         const term = termOf(db, a.date);
         return { ...a, termLabel: term ? termLabel(term) : null };
       }),
+    });
+  });
+
+  router.get("/marks/support", protect, (req, res) => {
+    const db = readDb();
+    if (!canTeacherAccessModule(db, req.user, req.query.moduleId)) {
+      return res.status(403).json({ success: false, message: "Access denied: Unassigned class/subject." });
+    }
+    const term = currentTerm(db);
+    return res.status(200).json({
+      success: true,
+      passMark: passMarkOf(db),
+      termLabel: term ? termLabel(term) : null,
+      students: supportList(db, req.query.moduleId),
     });
   });
 
@@ -4330,13 +4490,14 @@ export function createLocalFallbackRouter({ io = null } = {}) {
     const assessments = [...db.assessments]
       .filter((a) => a.moduleId === moduleId)
       .sort((a, b) => String(b.date || b.updatedAt || "").localeCompare(String(a.date || a.updatedAt || "")));
+    const needSupport = supportList(db, moduleId).filter((s) => s.level === "support").length;
 
     return res.status(200).json({
       success: true,
       assessment: entry,
       assessments,
       alertsTriggered,
-      message: `Saved ${entry.title} (max ${entry.maxMarks} marks) for ${Object.keys(mergedScores).length} learner(s).${alertsTriggered > 0 ? ` Queued ${alertsTriggered} parent alert(s).` : ""}${outsideTermNote(db, [entry.date])}`,
+      message: `Saved ${entry.title} (max ${entry.maxMarks} marks) for ${Object.keys(mergedScores).length} learner(s).${needSupport > 0 ? ` ${needSupport} may need extra support.` : ""}${alertsTriggered > 0 ? ` Queued ${alertsTriggered} parent alert(s).` : ""}${outsideTermNote(db, [entry.date])}`,
     });
   };
   router.post("/marks/assessments", protect, saveAssessmentMarks);

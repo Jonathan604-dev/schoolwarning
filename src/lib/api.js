@@ -129,10 +129,10 @@ export const studentAPI = {
       method: "DELETE",
     });
   },
-  intervene: async (id, type, note) => {
+  intervene: async (id, type, note, options = {}) => {
     return request(`/students/${id}/intervene`, {
       method: "POST",
-      body: JSON.stringify({ type, note }),
+      body: JSON.stringify({ ...options, type, note }),
     });
   },
   getRecentInterventions: async () => {
@@ -351,6 +351,8 @@ export const attendanceAPI = {
       method: "DELETE",
     });
   },
+  getMessages: (moduleId, date) =>
+    request(`/attendance/messages?moduleId=${encodeURIComponent(moduleId)}&date=${encodeURIComponent(date)}`),
   getRegister: async (moduleId) => {
     return request(`/attendance/register?moduleId=${moduleId}`);
   },
@@ -375,6 +377,7 @@ export const attendanceAPI = {
 };
 
 export const marksAPI = {
+  getSupport: (moduleId) => request(`/marks/support?moduleId=${encodeURIComponent(moduleId)}`),
   getAssessments: async (moduleId) => {
     return request(`/marks/assessments?moduleId=${encodeURIComponent(moduleId)}`);
   },
@@ -439,6 +442,7 @@ export const settingsAPI = {
 };
 
 export const parentAPI = {
+  importContacts: (rows) => request("/parents/import", { method: "POST", body: JSON.stringify({ rows }) }),
   getAll: async (search = "") => {
     return request(`/parents${search ? `?search=${encodeURIComponent(search)}` : ""}`);
   },

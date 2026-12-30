@@ -13,6 +13,7 @@ const SERVER = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "se
 const PORT = 5071;
 const cwd = fs.mkdtempSync(path.join(os.tmpdir(), "gsn-test-"));
 const smsSent = [];
+const emailsSent = [];
 let server;
 let provider;
 let admin;
@@ -55,6 +56,12 @@ before(async () => {
     let raw = "";
     req.on("data", (c) => { raw += c; });
     req.on("end", () => {
+      if (req.url === "/email") {
+        const { template_params: mail } = JSON.parse(raw);
+        emailsSent.push({ at: Date.now(), to: mail.to_email, subject: mail.subject, message: mail.message });
+        if (mail.to_email === "bad@x.rw") { res.statusCode = 400; return res.end("Bad address"); }
+        return res.end("OK");
+      }
       const form = new URLSearchParams(raw);
       const to = form.get("to").split(",");
       smsSent.push({ to, message: form.get("message") });
@@ -68,7 +75,7 @@ before(async () => {
     cwd,
     env: {
       ...process.env, PORT, NODE_ENV: "test", JWT_SECRET: "test-secret", DATABASE_URL: process.env.TEST_DATABASE_URL || "", STORAGE_MODE: "", GROQ_API_KEY: "",
-      RENDER_EXTERNAL_URL: "", EMAILJS_SERVICE_ID: "", AT_USERNAME: "sandbox", AT_API_KEY: "k", AT_SENDER_ID: "",
+      RENDER_EXTERNAL_URL: "", EMAILJS_SERVICE_ID: "s", EMAILJS_TEMPLATE_ID: "t", EMAILJS_PUBLIC_KEY: "k", EMAILJS_API_URL: `http://localhost:${provider.address().port}/email`, AT_USERNAME: "sandbox", AT_API_KEY: "k", AT_SENDER_ID: "",
       AT_API_URL: `http://localhost:${provider.address().port}/`,
     },
     stdio: ["ignore", "ignore", "inherit"],
@@ -79,7 +86,7 @@ before(async () => {
   teacher = await login("teacher@gsnyagatare.rw", "Teach@123");
   modules = (await call("GET", "/modules", { token: admin })).modules;
   assert.ok(superAdmin && admin && teacher && modules.length >= 2);
-  const res = await call("PUT", "/settings", { token: superAdmin, body: { quietHoursEnabled: false } });
+  const res = await call("PUT", "/settings", { token: superAdmin, body: { settings: { quietHoursEnabled: false } } });
   assert.equal(res.status, 200);
 });
 

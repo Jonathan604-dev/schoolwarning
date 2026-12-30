@@ -24,5 +24,14 @@ services:
         sync: false
       - key: AT_API_KEY
         sync: false
+      # Optional. Leave empty until the EmailJS account is ready.
+      - key: EMAILJS_SERVICE_ID
+        sync: false
+      - key: EMAILJS_TEMPLATE_ID
+        sync: false
+      - key: EMAILJS_PUBLIC_KEY
+        sync: false
+      - key: EMAILJS_PRIVATE_KEY
+        sync: false
       - key: GROQ_API_KEY
         sync: false

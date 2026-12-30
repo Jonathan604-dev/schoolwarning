@@ -1,13 +1,33 @@
 import { callGroq } from "./aiService.js";
 
 /**
+ * Risk of a student. With a passMark option, marks below it always give at least Medium:
+ * good attendance must not hide a student who is failing.
+ */
+export const calculateStudentRisk = async (attendance, avgGrade, options = {}) => {
+  const result = await analyseRisk(attendance, avgGrade, options);
+  const failing = options.passMark && avgGrade !== null && avgGrade !== undefined && avgGrade < options.passMark;
+  if (!failing || result.riskLevel !== "Low") return result;
+  return {
+    ...result,
+    riskLevel: "Medium",
+    confidenceScore: Math.max(result.confidenceScore, 40),
+    analysis: {
+      ...result.analysis,
+      description: `Average marks ${avgGrade}% are below the ${options.passMark}% limit. Extra support is recommended before the end of the term.`,
+      recommendations: ["Plan extra support in the weak subject", "Give practice work and check it weekly", "Discuss the results with the parent"],
+    },
+  };
+};
+
+/**
  * Calculates retention risk level and scoring indicators based on academic records.
  * @param {number|null} attendance - Attendance percentage (0 to 100), null when not recorded yet
  * @param {number|null} avgGrade - Average Grade percentage (0 to 100), null when not recorded yet
  * @param {object} additionalMetrics - Optional engagement factors
  * @returns {Promise<object>} Calculated risk indicators
  */
-export const calculateStudentRisk = async (attendance, avgGrade, additionalMetrics = {}) => {
+const analyseRisk = async (attendance, avgGrade, additionalMetrics = {}) => {
   const hasAttendance = attendance !== null && attendance !== undefined;
   const hasGrade = avgGrade !== null && avgGrade !== undefined;
   if (!hasAttendance && !hasGrade) {

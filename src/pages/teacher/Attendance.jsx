@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo, useCallback } from "react";
+import { useState, useEffect, useMemo, useCallback, useRef } from "react";
 import { useSearchParams, Link } from "react-router-dom";
 import {
   Check,
@@ -31,6 +31,7 @@ import { useAuthStore } from "@/stores/authStore";
 import { studentAPI, attendanceAPI, settingsAPI } from "@/lib/api";
 import { socket } from "@/lib/socket";
 import { toast } from "sonner";
+import AbsenceMessages from "@/components/shared/AbsenceMessages";
 
 const MONTHS = [
   { num: 1, short: "Jan", full: "January" },
@@ -236,7 +237,6 @@ export default function Attendance() {
   const [reportDate, setReportDate] = useState(todayIso);
   const [showPresentNames, setShowPresentNames] = useState(false);
   const [justSavedReport, setJustSavedReport] = useState(false);
-  const [lastNotificationReport, setLastNotificationReport] = useState(null);
   const [socketConnected, setSocketConnected] = useState(() => Boolean(socket.connected));
 
   useEffect(() => {
@@ -258,7 +258,13 @@ export default function Attendance() {
     }
   }, [modules, selectedModule, searchParams]);
 
-  const applyAttendancePayload = useCallback(({ activeSessionsList, studentRows, registerMap, history }) => {
+  // Ticks that are not saved yet must survive a refresh caused by someone else's save.
+  const unsavedRef = useRef({ dates: dirtyDates, sessions: sessionEdits });
+  useEffect(() => {
+    unsavedRef.current = { dates: dirtyDates, sessions: sessionEdits };
+  }, [dirtyDates, sessionEdits]);
+
+  const applyAttendancePayload = useCallback(({ activeSessionsList, studentRows, registerMap, history }, keepUnsaved = false) => {
     setSessions(activeSessionsList);
     setHistoryLog(history);
     setStudents(
@@ -287,9 +293,14 @@ export default function Attendance() {
         if (st) byDate[dStr][stuId] = st;
       });
     });
-    setDateAttendance(byDate);
-    setSessionEdits({});
-    setDirtyDates(new Set());
+    if (keepUnsaved) {
+      const unsaved = [...unsavedRef.current.dates];
+      setDateAttendance((prev) => ({ ...byDate, ...Object.fromEntries(unsaved.map((d) => [d, prev[d] || {}])) }));
+    } else {
+      setDateAttendance(byDate);
+      setSessionEdits({});
+      setDirtyDates(new Set());
+    }
 
     setSelectedSessionId((prev) => {
       if (prev && activeSessionsList.some((x) => x.id === prev)) return prev;
@@ -298,7 +309,7 @@ export default function Attendance() {
   }, []);
 
   const syncModuleRosterAndSessions = useCallback(
-    async (modId, { silent = false, bustCache = false } = {}) => {
+    async (modId, { silent = false, bustCache = false, keepUnsaved = false } = {}) => {
       if (!modId) return;
       const cacheKey = `GSN_att_cache_${user?.id || "anon"}_${modId}`;
       if (bustCache) {
@@ -334,7 +345,7 @@ export default function Attendance() {
         };
 
         writeAttCache(cacheKey, payload);
-        applyAttendancePayload(payload);
+        applyAttendancePayload(payload, keepUnsaved);
       } catch (err) {
         toast.error("Failed to load attendance register: " + err.message);
       } finally {
@@ -359,7 +370,7 @@ export default function Attendance() {
         selectedModule &&
         (t === "attendance_change" || t === "student_change" || t === "module_change" || t === "settings_change")
       ) {
-        syncModuleRosterAndSessions(selectedModule, { silent: true, bustCache: true });
+        syncModuleRosterAndSessions(selectedModule, { silent: true, bustCache: true, keepUnsaved: true });
       }
       if (t === "settings_change") {
         settingsAPI
@@ -652,11 +663,6 @@ export default function Attendance() {
         const latestSaved = [...datesToSave].sort().pop() || activeDate;
         setReportDate(latestSaved);
         setJustSavedReport(true);
-        setLastNotificationReport({
-          alertsTriggered: Number(res.alertsTriggered || 0),
-          summonsTriggered: Number(res.summonsTriggered || 0),
-          notifiedStudents: Array.isArray(res.notifiedStudents) ? res.notifiedStudents : [],
-        });
         await syncModuleRosterAndSessions(selectedModule, { silent: true, bustCache: true });
       }
     } catch (err) {
@@ -744,11 +750,6 @@ export default function Attendance() {
           toast.success(res.message);
           setReportDate(dayKey);
           setJustSavedReport(true);
-          setLastNotificationReport({
-            alertsTriggered: Number(res.alertsTriggered || 0),
-            summonsTriggered: Number(res.summonsTriggered || 0),
-            notifiedStudents: Array.isArray(res.notifiedStudents) ? res.notifiedStudents : [],
-          });
           await syncModuleRosterAndSessions(selectedModule, { silent: true, bustCache: true });
         }
       } else {
@@ -773,11 +774,6 @@ export default function Attendance() {
           toast.success(res.message);
           setReportDate(activeDate);
           setJustSavedReport(true);
-          setLastNotificationReport({
-            alertsTriggered: Number(res.alertsTriggered || 0),
-            summonsTriggered: Number(res.summonsTriggered || 0),
-            notifiedStudents: Array.isArray(res.notifiedStudents) ? res.notifiedStudents : [],
-          });
           await syncModuleRosterAndSessions(selectedModule, { silent: true, bustCache: true });
         }
       }
@@ -1995,7 +1991,7 @@ export default function Attendance() {
                 Exact count of Present, Absent, Late, Excused, and Unmarked learners for the selected day &amp; week ({weekSummary.start} to {weekSummary.end}).
               </p>
               <div className="text-[10px] text-muted-foreground block mt-0.5">
-                Parent alerts trigger automatically via SMS &amp; Email on absence; 2+ absences in a week request a parent school visit.
+                When you save, parents of absent students get an SMS and an email. From the second day absent in a term, they are asked to come to school.
               </div>
             </div>
 
@@ -2055,55 +2051,7 @@ export default function Attendance() {
             </div>
           </div>
 
-          {lastNotificationReport &&
-            (lastNotificationReport.alertsTriggered > 0 ||
-              lastNotificationReport.summonsTriggered > 0 ||
-              lastNotificationReport.notifiedStudents.length > 0) && (
-              <div className="rounded-lg border border-primary/25 bg-primary/5 p-3 space-y-2 text-xs">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="font-bold text-primary">
-                    Automatic Parent Notifications Dispatched (SMS &amp; Email)
-                  </span>
-                  <div className="flex flex-wrap items-center gap-2 text-[11px] font-bold">
-                    <span className="rounded-full bg-background border border-border px-2.5 py-0.5 text-foreground">
-                      Absence Alerts: {lastNotificationReport.alertsTriggered}
-                    </span>
-                    {lastNotificationReport.summonsTriggered > 0 && (
-                      <span className="rounded-full bg-red-500/15 px-2.5 py-0.5 text-red-700">
-                        School Visit Summons (2+ Absences/Wk): {lastNotificationReport.summonsTriggered}
-                      </span>
-                    )}
-                  </div>
-                </div>
-                {lastNotificationReport.notifiedStudents.length > 0 && (
-                  <div className="grid gap-1.5 sm:grid-cols-2 lg:grid-cols-3">
-                    {lastNotificationReport.notifiedStudents.map((ns) => (
-                      <div
-                        key={ns.studentId}
-                        className={`rounded-md border p-2 text-[11px] ${
-                          ns.weeklySummons
-                            ? "border-red-500/30 bg-red-500/10 text-red-900"
-                            : "border-border bg-background text-foreground"
-                        }`}
-                      >
-                        <div className="font-bold flex items-center justify-between gap-1">
-                          <span className="truncate">{ns.studentName}</span>
-                          {ns.weeklySummons && (
-                            <span className="rounded bg-red-600 px-1.5 py-0.2 text-[9px] font-bold text-white shrink-0">
-                              COME TO SCHOOL ({ns.weeklyAbsences}d/wk)
-                            </span>
-                          )}
-                        </div>
-                        <div className="text-[10px] text-muted-foreground mt-0.5">
-                          {ns.smsDispatched ? `SMS: ${ns.phones.join(", ")}` : "SMS not sent"} &bull;{" "}
-                          {ns.emailDispatched ? `Email: ${ns.emails.join(", ")}` : "No parent email"}
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-            )}
+          <AbsenceMessages moduleId={selectedModule} date={reportDate} />
 
           <div className="grid gap-3 md:grid-cols-3 text-xs">
             <div className="rounded-lg border border-red-500/20 bg-red-500/5 p-3 space-y-1.5">

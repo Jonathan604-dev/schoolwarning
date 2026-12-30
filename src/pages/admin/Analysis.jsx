@@ -78,14 +78,14 @@ export default function Analysis() {
 
   const warningList = students.filter((s) => {
     if (riskFilter === "all") return s.riskLevel === "High" || s.riskLevel === "Medium";
-    if (riskFilter === "absences") return Number(s.attendance) < thresholds.attendanceLimit;
-    if (riskFilter === "academic") return Number(s.avgGrade) < thresholds.gpaWarningLimit;
+    if (riskFilter === "absences") return s.attendanceRecorded !== false && Number(s.attendance) < thresholds.attendanceLimit;
+    if (riskFilter === "academic") return s.marksRecorded !== false && Number(s.avgGrade) < thresholds.gpaWarningLimit;
     return s.riskLevel === riskFilter;
   });
 
   const highCount = students.filter((s) => s.riskLevel === "High").length;
   const mediumCount = students.filter((s) => s.riskLevel === "Medium").length;
-  const poorPerfCount = students.filter((s) => Number(s.avgGrade) < thresholds.gpaWarningLimit).length;
+  const poorPerfCount = students.filter((s) => s.marksRecorded !== false && Number(s.avgGrade) < thresholds.gpaWarningLimit).length;
 
   return (
     <div className="space-y-6">

@@ -26,6 +26,7 @@ import { useAuthStore } from "@/stores/authStore";
 import { studentAPI, settingsAPI, marksAPI } from "@/lib/api";
 import { socket } from "@/lib/socket";
 import { toast } from "sonner";
+import SupportList from "@/components/shared/SupportList";
 
 const CACHE_TTL_MS = 60 * 1000;
 
@@ -270,7 +271,7 @@ export default function MarksManagement() {
   }, []);
 
   const loadModuleData = useCallback(
-    async (modId, { force = false, silent = false, preserveAssessmentId = null } = {}) => {
+    async (modId, { force = false, silent = false, preserveAssessmentId = null, keepEditor = false } = {}) => {
       if (!modId) {
         setStudents([]);
         setAssessments([]);
@@ -335,6 +336,8 @@ export default function MarksManagement() {
 
         if (skipAutoResetRef.current) {
           skipAutoResetRef.current = false;
+        } else if (keepEditor) {
+          // Someone else saved something: leave the marks being typed alone.
         } else if (preserveAssessmentId) {
           const matched = fetchedAssessments.find((a) => a.id === preserveAssessmentId);
           if (matched) loadIntoEditor(matched);
@@ -386,13 +389,14 @@ export default function MarksManagement() {
             force: true,
             silent: true,
             preserveAssessmentId: activeAssessmentId || null,
+            keepEditor: dirtyIds.size > 0 || (isSheetVisible && !activeAssessmentId),
           });
         }
       }
     };
     window.addEventListener("GSN_db_change", handleDbChange);
     return () => window.removeEventListener("GSN_db_change", handleDbChange);
-  }, [uid, selectedModuleId, activeAssessmentId, fetchModules, loadModuleData]);
+  }, [uid, selectedModuleId, activeAssessmentId, dirtyIds, isSheetVisible, fetchModules, loadModuleData]);
 
   const handleModuleChange = (id) => {
     setSelectedModuleId(id);
@@ -1088,6 +1092,8 @@ export default function MarksManagement() {
               </div>
             </div>
           )}
+
+          <SupportList moduleId={selectedModuleId} />
 
           {/* Analytics Summary Bar */}
           <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
