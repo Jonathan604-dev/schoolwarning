@@ -33,7 +33,7 @@ before(async () => {
   server = spawn(process.execPath, [SERVER], {
     cwd,
     stdio: ["ignore", "ignore", "inherit"],
-    env: { ...process.env, PORT, NODE_ENV: "test", DATABASE_URL: "", GROQ_API_KEY: "", AT_API_KEY: "", AT_USERNAME: "", EMAILJS_SERVICE_ID: "" },
+    env: { ...process.env, PORT, NODE_ENV: "test", DATABASE_URL: process.env.TEST_DATABASE_URL || "", STORAGE_MODE: "", JWT_SECRET: "test-secret", GROQ_API_KEY: "", AT_API_KEY: "", AT_USERNAME: "", EMAILJS_SERVICE_ID: "" },
   });
   for (let i = 0; ; i += 1) {
     const up = await fetch(`http://localhost:${PORT}/api/health`).then((r) => r.ok, () => false);

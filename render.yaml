@@ -6,7 +6,7 @@ services:
     runtime: node
     region: frankfurt
     plan: free
-    branch: security-hardening
+    branch: main
     buildCommand: npm ci --include=dev && npm run build && npm ci --prefix backend
     startCommand: cd backend && node server.js
     healthCheckPath: /api/health
