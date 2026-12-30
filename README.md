@@ -137,4 +137,5 @@ Distributed under the MIT License. See `LICENSE` for more information.
 * **Parent portal:** Admin > Parents > *Login* creates (or resets) a parent's account. Parents sign in with their phone number. Children whose parent records share that number appear in the same account.
 * **SMS:** set `AT_USERNAME` and `AT_API_KEY` (Africa's Talking) in `backend/.env`; use `AT_USERNAME=sandbox` for testing. Without them, alerts are logged as "not configured" and nothing is sent. SMS waits during the quiet hours set in Settings.
 * **Tests:** `cd backend && npm test` runs against temporary data and a fake SMS provider.
-* **PostgreSQL mode** (`DATABASE_URL` set) does not yet support the parent portal, assessments or the SMS queue.
+* **Storage:** with `DATABASE_URL` empty, data is in `backend/.local-db.json`. With it set, the same data is in the PostgreSQL table `app_state`, and every feature works. The older tables are not used or changed (`STORAGE_MODE=relational` still runs the older, limited routes).
+* **Move data to PostgreSQL:** `cd backend && npm run db:import` (refuses to overwrite existing data). `npm run db:export` saves a copy to a private file. The database also keeps the last 14 daily backups in `app_state_backups`.

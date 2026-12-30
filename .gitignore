@@ -41,4 +41,5 @@ scratch/
 *.zip
 
 # Local student data and accounts
-.local-db.json
+.local-db*.json
+.local-db.json.tmp

@@ -7,7 +7,9 @@
   "scripts": {
     "start": "node server.js",
     "dev": "node --watch server.js",
-    "test": "node --test"
+    "test": "node --test",
+    "db:import": "node scripts/data.js import",
+    "db:export": "node scripts/data.js export"
   },
   "dependencies": {
     "bcryptjs": "^2.4.3",

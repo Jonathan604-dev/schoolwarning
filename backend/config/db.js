@@ -12,6 +12,8 @@ export let isDbReady = false;
 export const pool = connectionString
   ? new Pool({
       connectionString,
+      connectionTimeoutMillis: 15000,
+      query_timeout: 30000,
       ssl: connectionString.includes("localhost")
         ? false
         : { rejectUnauthorized: false },

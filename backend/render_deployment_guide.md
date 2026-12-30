@@ -9,6 +9,18 @@ This guide provides step-by-step instructions to host your Express Early Warning
 
 Render is an excellent cloud hosting platform that supports automatic deployments directly from GitHub.
 
+### Step 0: Put the School Data in PostgreSQL
+Change every default password first. Then, on your computer, set `DATABASE_URL` in `backend/.env` and run:
+
+```bash
+cd backend
+npm run db:import
+```
+
+This creates new tables and does not change existing ones. In production the server will not start on an empty database, so do this before deploying. After it, a local server with the same `DATABASE_URL` uses the live data; empty the value again to work on the local file.
+
+Create enrollment PINs on the live site, because PINs only work with the `JWT_SECRET` they were created with.
+
 ### Step 1: Push Code to GitHub
 Ensure all recent changes in your repository (including this decoupled configuration) are committed and pushed to your remote GitHub repository.
 

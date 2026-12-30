@@ -5,9 +5,10 @@ import http from "http";
 import { Server } from "socket.io";
 
 // Config & Middleware
-import { connectDB, isDbReady, query } from "./config/db.js";
+import { connectDB, isDbReady, pool, query } from "./config/db.js";
 import errorHandler from "./middleware/errorHandler.js";
-import { createLocalFallbackRouter, findLocalUser } from "./routes/localFallbackRouter.js";
+import { createLocalFallbackRouter, findLocalUser, useStore } from "./routes/localFallbackRouter.js";
+import { createPostgresStore } from "./services/documentStore.js";
 import { setUserLookup } from "./middleware/auth.js";
 import { DEV_JWT_SECRET, getSecret } from "./utils/secret.js";
 
@@ -77,8 +78,29 @@ const io = new Server(server, {
 // Expose Socket.io instance to routes/controllers
 app.set("io", io);
 
-// Connect to Database (await so local fallback activates cleanly if PostgreSQL is absent)
-await connectDB();
+// Storage: DATABASE_URL set -> school data in PostgreSQL; empty -> local JSON file.
+// STORAGE_MODE=relational keeps the older table-based routes, which have fewer features.
+if (process.env.STORAGE_MODE === "relational") {
+  await connectDB();
+} else if (pool) {
+  try {
+    const store = await createPostgresStore(pool);
+    if (!store.read() && process.env.NODE_ENV === "production") {
+      throw new Error("The database has no school data yet. Run \"npm run db:import\" first.");
+    }
+    useStore(store);
+    console.log("[STORAGE] School data is stored in PostgreSQL.");
+  } catch (error) {
+    // Do not fall back to a local file: hosted disks are wiped and the changes would be lost.
+    console.error("[STORAGE] Cannot use PostgreSQL:", error.message);
+    process.exit(1);
+  }
+} else {
+  console.log("[STORAGE] School data is stored in the local file .local-db.json.");
+  if (process.env.NODE_ENV === "production") {
+    console.warn("[STORAGE] WARNING: hosting services usually delete local files on restart. Set DATABASE_URL.");
+  }
+}
 
 // Global Middlewares
 app.use(cors(corsOptions));
@@ -111,23 +133,27 @@ setUserLookup(
         (await query("SELECT name, role, campus, department, status FROM users WHERE id = $1", [id])).rows[0]
     : findLocalUser
 );
-if (!isDbReady) {
+if (isDbReady) {
+  app.use("/api/auth", authRoutes);
+  app.use("/api/students", studentRoutes);
+  app.use("/api/analytics", analyticsRoutes);
+  app.use("/api/modules", moduleRoutes);
+  app.use("/api/departments", departmentRoutes);
+  app.use("/api/teachers", teacherRoutes);
+  app.use("/api/users", userRoutes);
+  app.use("/api/announcements", announcementRoutes);
+  app.use("/api/campuses", campusRoutes);
+  app.use("/api/attendance", attendanceRoutes);
+  app.use("/api/settings", settingsRoutes);
+  app.use("/api/logs", logsRoutes);
+  app.use("/api/parents", parentRoutes);
+  app.use("/api/contact", contactRoutes);
+} else {
   app.use("/api", createLocalFallbackRouter({ io }));
 }
-app.use("/api/auth", authRoutes);
-app.use("/api/students", studentRoutes);
-app.use("/api/analytics", analyticsRoutes);
-app.use("/api/modules", moduleRoutes);
-app.use("/api/departments", departmentRoutes);
-app.use("/api/teachers", teacherRoutes);
-app.use("/api/users", userRoutes);
-app.use("/api/announcements", announcementRoutes);
-app.use("/api/campuses", campusRoutes);
-app.use("/api/attendance", attendanceRoutes);
-app.use("/api/settings", settingsRoutes);
-app.use("/api/logs", logsRoutes);
-app.use("/api/parents", parentRoutes);
-app.use("/api/contact", contactRoutes);
+app.use("/api", (req, res) => {
+  res.status(404).json({ success: false, message: "API endpoint not found." });
+});
 
 // Base Health Check Route
 app.get("/", (req, res) => {

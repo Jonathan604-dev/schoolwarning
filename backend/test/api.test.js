@@ -67,7 +67,7 @@ before(async () => {
   server = spawn(process.execPath, [SERVER], {
     cwd,
     env: {
-      ...process.env, PORT, NODE_ENV: "test", JWT_SECRET: "test-secret", DATABASE_URL: "", GROQ_API_KEY: "",
+      ...process.env, PORT, NODE_ENV: "test", JWT_SECRET: "test-secret", DATABASE_URL: process.env.TEST_DATABASE_URL || "", STORAGE_MODE: "", GROQ_API_KEY: "",
       RENDER_EXTERNAL_URL: "", EMAILJS_SERVICE_ID: "", AT_USERNAME: "sandbox", AT_API_KEY: "k", AT_SENDER_ID: "",
       AT_API_URL: `http://localhost:${provider.address().port}/`,
     },

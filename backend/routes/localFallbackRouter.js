@@ -10,10 +10,15 @@ import { isEmailConfigured, sendParentIssueEmail } from "../services/emailServic
 import { isSmsConfigured, normalizePhone, sendSms } from "../services/smsService.js";
 import { createNotificationWorker, trimNotificationLogs } from "../services/notificationQueue.js";
 import { generatePin, getSecret, hashPin, pinMatches } from "../utils/secret.js";
+import { createFileStore } from "../services/documentStore.js";
 import { registerParentPortal } from "./localParentPortal.js";
 import { DEFAULT_SYSTEM_SETTINGS, DEFAULT_ROLES_MATRIX } from "./settingsRoutes.js";
 
-const DB_FILE = path.join(process.cwd(), ".local-db.json");
+// Swapped for the PostgreSQL store by server.js when DATABASE_URL is set.
+let store = createFileStore(path.join(process.cwd(), ".local-db.json"));
+export const useStore = (nextStore) => {
+  store = nextStore;
+};
 const SERVER_BOOT_TIME = Date.now();
 const DEFAULT_CONTACT_INFO = {
   address: "G.S NYAGATARE, Nyagatare II Village, Nyagatare Cell, Nyagatare Sector, Nyagatare District, Eastern Province, Rwanda",
@@ -795,98 +800,80 @@ function assignAllowed(target, body, allowedKeys) {
 }
 
 function readDb() {
-  try {
-    if (fs.existsSync(DB_FILE)) {
-      const parsed = JSON.parse(fs.readFileSync(DB_FILE, "utf8"));
-      let changed = false;
-      if (!parsed.systemSettings) {
-        parsed.systemSettings = { ...DEFAULT_SYSTEM_SETTINGS };
-        changed = true;
-      }
-      if (!Array.isArray(parsed.rolesMatrix)) {
-        parsed.rolesMatrix = DEFAULT_ROLES_MATRIX;
-        changed = true;
-      }
-      if (!Array.isArray(parsed.auditLogs)) {
-        parsed.auditLogs = createInitialDb().auditLogs;
-        changed = true;
-      }
-      if (!Array.isArray(parsed.parents)) {
-        parsed.parents = createInitialDb().parents;
-        changed = true;
-      }
-      if (!parsed.contactInfo || typeof parsed.contactInfo !== "object") {
-        parsed.contactInfo = { ...DEFAULT_CONTACT_INFO };
-        changed = true;
-      }
-      if (!Array.isArray(parsed.contactMessages)) {
-        parsed.contactMessages = [];
-        changed = true;
-      } else {
-        parsed.contactMessages.forEach((m) => {
-          if (!m.status) {
-            m.status = "Unread";
-            changed = true;
-          }
-        });
-      }
-      if (Array.isArray(parsed.announcements)) {
-        parsed.announcements.forEach((a) => {
-          if (!a.status) {
-            a.status = "approved";
-            changed = true;
-          }
-        });
-      }
-      if (Array.isArray(parsed.users)) {
-        parsed.users.forEach((u) => {
-          if (!u.status) {
-            u.status = "active";
-            changed = true;
-          }
-          if (!Array.isArray(u.permissions) || u.permissions.length === 0) {
-            u.permissions = defaultPermsForRole(u.role);
-            changed = true;
-          }
-        });
-        if (!parsed.users.some((u) => u.id === "user-teacher-2")) {
-          const seedT2 = createInitialDb().users.find((u) => u.id === "user-teacher-2");
-          if (seedT2) {
-            parsed.users.push(seedT2);
-            changed = true;
-          }
-        }
-      }
-      if (Array.isArray(parsed.students)) {
-        parsed.students.forEach((s, idx) => {
-          if (!s.id) {
-            s.id = `stu-${Date.now()}-${idx + 1}`;
-            changed = true;
-          }
-          if (!s.regNo || !String(s.regNo).trim()) {
-            s.regNo = generateNextRegNo(parsed.students);
-            changed = true;
-          }
-        });
-      }
-      if (Array.isArray(parsed.modules)) {
-        const m2 = parsed.modules.find((m) => m.id === "m2");
-        if (m2 && m2.createdBy === "user-teacher") {
-          m2.createdBy = "user-teacher-2";
-          m2.teacherId = "user-teacher-2";
-          m2.teacherName = "Sandrine Ingabire";
+  const text = store.read();
+  if (text) {
+    // A damaged file must stop the request, not be replaced with demo data.
+    const parsed = JSON.parse(text);
+    let changed = false;
+    if (!parsed.systemSettings) {
+      parsed.systemSettings = { ...DEFAULT_SYSTEM_SETTINGS };
+      changed = true;
+    }
+    if (!Array.isArray(parsed.rolesMatrix)) {
+      parsed.rolesMatrix = DEFAULT_ROLES_MATRIX;
+      changed = true;
+    }
+    if (!Array.isArray(parsed.auditLogs)) {
+      parsed.auditLogs = createInitialDb().auditLogs;
+      changed = true;
+    }
+    if (!Array.isArray(parsed.parents)) {
+      parsed.parents = createInitialDb().parents;
+      changed = true;
+    }
+    if (!parsed.contactInfo || typeof parsed.contactInfo !== "object") {
+      parsed.contactInfo = { ...DEFAULT_CONTACT_INFO };
+      changed = true;
+    }
+    if (!Array.isArray(parsed.contactMessages)) {
+      parsed.contactMessages = [];
+      changed = true;
+    } else {
+      parsed.contactMessages.forEach((m) => {
+        if (!m.status) {
+          m.status = "Unread";
           changed = true;
         }
-      }
-      if (!Array.isArray(parsed.assessments)) {
-        parsed.assessments = [];
-        changed = true;
-      }
-      if (changed) writeDb(parsed);
-      return parsed;
+      });
     }
-  } catch {
-    // Re-seed if corrupted
+    if (Array.isArray(parsed.announcements)) {
+      parsed.announcements.forEach((a) => {
+        if (!a.status) {
+          a.status = "approved";
+          changed = true;
+        }
+      });
+    }
+    if (Array.isArray(parsed.users)) {
+      parsed.users.forEach((u) => {
+        if (!u.status) {
+          u.status = "active";
+          changed = true;
+        }
+        if (!Array.isArray(u.permissions) || u.permissions.length === 0) {
+          u.permissions = defaultPermsForRole(u.role);
+          changed = true;
+        }
+      });
+    }
+    if (Array.isArray(parsed.students)) {
+      parsed.students.forEach((s, idx) => {
+        if (!s.id) {
+          s.id = `stu-${Date.now()}-${idx + 1}`;
+          changed = true;
+        }
+        if (!s.regNo || !String(s.regNo).trim()) {
+          s.regNo = generateNextRegNo(parsed.students);
+          changed = true;
+        }
+      });
+    }
+    if (!Array.isArray(parsed.assessments)) {
+      parsed.assessments = [];
+      changed = true;
+    }
+    if (changed) writeDb(parsed);
+    return parsed;
   }
   const initial = createInitialDb();
   writeDb(initial);
@@ -904,7 +891,7 @@ const parentsListCache = new Map();
 const announcementsListCache = new Map();
 const TEACHER_CACHE_TTL_MS = 15000;
 
-function writeDb(db) {
+function clearListCaches() {
   teacherDashboardCache.clear();
   adminDashboardCache.clear();
   superAdminDashboardCache.clear();
@@ -914,7 +901,11 @@ function writeDb(db) {
   attendanceListCache.clear();
   parentsListCache.clear();
   announcementsListCache.clear();
-  fs.writeFileSync(DB_FILE, JSON.stringify(db, null, 2));
+}
+
+function writeDb(db) {
+  clearListCaches();
+  store.write(JSON.stringify(db, null, 2));
 }
 
 function emitChange(req, type, payload = {}) {
@@ -944,14 +935,36 @@ const acquireWriteLock = () => {
   return previous.then(() => release);
 };
 
+const saveChanges = async () => {
+  try {
+    await store.flush();
+  } catch (error) {
+    clearListCaches();
+    throw error;
+  }
+};
+
+const refreshStore = async (options) => {
+  if (await store.refresh(options)) clearListCaches();
+};
+
 const updateDb = async (fn) => {
   const release = await acquireWriteLock();
   try {
-    const db = readDb();
-    const result = fn(db);
-    const changed = Array.isArray(result) ? result.length > 0 : Boolean(result);
-    if (changed) writeDb(db);
-    return result;
+    for (let attempt = 1; ; attempt += 1) {
+      const db = readDb();
+      const result = fn(db);
+      const changed = Array.isArray(result) ? result.length > 0 : Boolean(result);
+      if (!changed) return result;
+      writeDb(db);
+      try {
+        await saveChanges();
+        return result;
+      } catch (error) {
+        // Another server copy saved first: fn runs again on the fresh data.
+        if (error.code !== "STALE" || attempt === 3) throw error;
+      }
+    }
   } finally {
     release();
   }
@@ -960,13 +973,40 @@ const updateDb = async (fn) => {
 export function createLocalFallbackRouter({ io = null } = {}) {
   const router = express.Router();
 
-  router.use((req, res, next) => {
-    if (["GET", "HEAD", "OPTIONS"].includes(req.method)) return next();
-    acquireWriteLock().then((release) => {
-      res.once("finish", release);
-      res.once("close", release);
-      next();
-    });
+  router.use(async (req, res, next) => {
+    if (["GET", "HEAD", "OPTIONS"].includes(req.method)) {
+      // If the check fails, the copy in memory is still good enough to read.
+      await refreshStore().catch((error) => console.error("[STORAGE] Refresh failed:", error.message));
+      return next();
+    }
+
+    const release = await acquireWriteLock();
+    res.once("finish", release);
+    // A handler may still be working after the visitor leaves; only a stuck one is cut off.
+    res.once("close", () => setTimeout(release, 60_000).unref());
+
+    const unavailable = (error) => {
+      console.error("[STORAGE] Save failed:", error.message);
+      res.status(503);
+      return { success: false, message: "Your change could not be saved. Please try again." };
+    };
+    const send = res.json.bind(res);
+    // Report success only after the data is really stored.
+    res.json = (body) => {
+      saveChanges()
+        .then(() => body, unavailable)
+        .then(send)
+        .finally(release);
+      return res;
+    };
+
+    try {
+      await refreshStore({ force: true });
+    } catch (error) {
+      send(unavailable(error));
+      return release();
+    }
+    next();
   });
 
   notificationWorker = createNotificationWorker({
@@ -1129,6 +1169,9 @@ export function createLocalFallbackRouter({ io = null } = {}) {
     if (removeAvatar) {
       user.avatar_url = null;
     } else if (avatar !== undefined) {
+      if (String(avatar).length > 1_400_000) {
+        return res.status(400).json({ success: false, message: "The photo is too large. Please use one under 1 MB." });
+      }
       user.avatar_url = avatar;
     }
 
